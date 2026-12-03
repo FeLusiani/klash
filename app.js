@@ -11,7 +11,7 @@ function applyTheme() {
   const t = theme();
   if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1E1B17' : '#F3E6CF');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1E1B17' : '#F6E4C7');
 }
 applyTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
