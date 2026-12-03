@@ -1,42 +1,21 @@
-# Klash
+# KLASH
 
-Offline-first character tracker for the Klash tabletop game. The app stores characters locally in IndexedDB, supports YAML import/export, and works as a PWA when built.
+A small, mobile-first companion app for the KLASH tabletop RPG: roll a character by the rules, keep a roster, and read and track their sheet (HP, Wounds, Magic Dice).
 
 Public app: https://felusiani.github.io/klash/
 
-## Commands
+It's a static progressive web app: plain HTML, CSS and JavaScript, no build step. Characters are stored in the browser (localStorage). Add it to your home screen to use it offline.
+
+## Run locally
 
 ```sh
-npm ci
-npm run dev
-npm run lint
-npm run build
+python3 -m http.server 8000
 ```
 
-## Run Locally
+Then open http://localhost:8000.
 
-Start the development server:
+## Deploy
 
-```sh
-npm ci
-npm run dev
-```
+Every push to `main` publishes the repository to the `gh-pages` branch (see `.github/workflows/deploy.yml`).
 
-Open the local URL shown by Vite. With the configured base path, it is usually:
-
-```text
-http://localhost:5173/klash/
-```
-
-Test the production build locally:
-
-```sh
-npm run build
-npm run preview
-```
-
-## Notes
-
-- Source lives in `src/`; generated output in `dist/` and `dev-dist/` should not be edited by hand.
-- Character persistence is in `src/lib/db.ts`; app data is reset when `DATA_VERSION` in `src/config/game.ts` changes.
-- GitHub Pages deployment uses the Vite base path `/klash/`.
+The previous React version of the app is preserved on the `legacy-react` branch.
