@@ -1,12 +1,14 @@
 import { BACKGROUNDS, NAMES } from './rules.js';
 import { rollCharacter } from './gen.js';
+import { SECTIONS, COLS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
+  slotsOf, newItem, describe, wornDR, fits, findPlace } from './items.js';
 
 const KEY = 'klash.characters';
-const SECTIONS = { hands: 2, quick: 2, pack: 6 };
 const app = document.getElementById('app');
 
 let draft = null;     // creation in progress: { roll, name, title, personality, answer, gear }
-let editing = false;  // sheet edit mode (abilities, HP max, armor, skills)
+let editing = false;  // sheet edit mode (abilities, HP max, skills)
+let editor = null;    // open item editor: { item, isNew, target: 'pc' | 'draft', place? }
 
 // --- storage (each browser keeps its own roster) ---
 function load() {
@@ -23,31 +25,34 @@ function upsert(pc) {
   if (i >= 0) list[i] = pc; else list.push(pc);
   save(list);
 }
-// v1 stored inventory as slot strings, with '^' for the continuation of a bulky item.
+
+// Older saves kept inventory per section (v1: slot strings with '^'; v2: {name, slots}).
 function migrate(pc) {
-  pc.inventory ??= { hands: [], quick: [], pack: [] };
-  for (const sec of Object.keys(SECTIONS)) {
-    const slots = pc.inventory[sec] || [];
-    if (slots.some((x) => typeof x === 'string')) {
-      const items = [];
-      for (const x of slots) {
-        if (x === '^' && items.length) items.at(-1).slots++;
-        else if (x) items.push({ name: x, slots: 1 });
+  if (!pc.items) {
+    pc.items = [];
+    for (const sec of Object.keys(SECTIONS)) {
+      const raw = pc.inventory?.[sec] || [];
+      const list = [];
+      for (const x of raw) {
+        if (x === '^' && list.length) list.at(-1).slots++;
+        else if (typeof x === 'string' && x) list.push({ name: x, slots: 1 });
+        else if (x && typeof x === 'object') list.push({ name: x.name, slots: x.slots || 1 });
       }
-      pc.inventory[sec] = items;
-    } else {
-      pc.inventory[sec] = slots.filter(Boolean);
+      for (const x of list) {
+        const it = { ...newItem('item'), name: x.name, slots: Math.min(3, x.slots) };
+        const place = findPlace(pc.items, it, [sec, ...Object.keys(SECTIONS)]);
+        if (place) pc.items.push({ ...it, ...place });
+      }
     }
+    delete pc.inventory;
   }
   pc.small ??= [];
-  pc.armor ??= { name: '', dr: 0 };
   return pc;
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 const woundLimit = (pc) => 4 + pc.abilities.STR;
-const used = (pc, sec) => pc.inventory[sec].reduce((n, it) => n + it.slots, 0);
 const pickName = (gender) => NAMES[gender][Math.floor(Math.random() * NAMES[gender].length)];
 const stepper = (act, val, extra = '') =>
   `<span class="stepper"><button data-act="${act}" data-d="-1" ${extra} aria-label="Decrease">−</button>${val === null ? '' : `<span class="val num">${val}</span>`}<button data-act="${act}" data-d="1" ${extra} aria-label="Increase">+</button></span>`;
@@ -69,6 +74,89 @@ function roster() {
     <nav class="bar"><div class="bar-inner"><a class="btn primary" href="#/new">New character</a></div></nav>`;
 }
 
+// --- item tiles ---
+function tile(it, pc, extra = '') {
+  const d = describe(it, pc);
+  return `<span class="tile-title">${esc(d.title)}</span><span class="tile-meta">${esc(d.meta)}</span>${d.warn ? `<span class="tile-warn">${esc(d.warn)}</span>` : ''}${extra}`;
+}
+
+// The slot grid of one section: items as tiles spanning their slots, empty slots as targets.
+function grid(pc, sec) {
+  const cap = SECTIONS[sec];
+  const rows = Math.ceil(cap / COLS);
+  const cells = [];
+  const covered = new Set();
+  for (const it of pc.items.filter((x) => x.sec === sec)) {
+    const n = slotsOf(it);
+    for (let i = 0; i < n; i++) covered.add(it.pos + i);
+    // split the item into one piece per grid row it touches
+    let start = it.pos;
+    let first = true;
+    while (start < it.pos + n) {
+      const row = Math.floor(start / COLS);
+      const end = Math.min(it.pos + n, (row + 1) * COLS);
+      const col = start % COLS;
+      const style = `grid-row:${row + 1};grid-column:${col + 1} / span ${end - start}`;
+      cells.push(first
+        ? `<div class="tile" style="${style}" data-act="item-open" data-id="${it.id}">
+             <span class="handle" data-drag="${it.id}" aria-label="Drag">⠿</span>
+             <span class="tile-body">${tile(it, pc)}</span>
+             <span class="tile-slots num">${n}</span></div>`
+        : `<div class="tile cont" style="${style}" data-act="item-open" data-id="${it.id}"><span class="tile-meta">↳ ${esc(describe(it, pc).title)}</span></div>`);
+      first = false;
+      start = end;
+    }
+  }
+  for (let p = 0; p < cap; p++) {
+    if (covered.has(p)) continue;
+    cells.push(`<button class="slot" style="grid-row:${Math.floor(p / COLS) + 1};grid-column:${(p % COLS) + 1}" data-act="slot-add" data-sec="${sec}" data-pos="${p}" data-cell="${sec}:${p}" aria-label="Add to ${sec}">+</button>`);
+  }
+  // drop targets cover every cell, under the tiles
+  const targets = Array.from({ length: cap }, (_, p) =>
+    `<div class="target" style="grid-row:${Math.floor(p / COLS) + 1};grid-column:${(p % COLS) + 1}" data-cell="${sec}:${p}"></div>`).join('');
+  const used = pc.items.filter((x) => x.sec === sec).reduce((s, x) => s + slotsOf(x), 0);
+  return `
+    <div class="inv-sec"><span class="where">${sec}</span><span class="cap num">${used} / ${cap} slots</span></div>
+    <div class="grid" style="grid-template-rows:repeat(${rows}, minmax(64px, auto))">${targets}${cells.join('')}</div>`;
+}
+
+// --- item editor (bottom sheet) ---
+function editorView() {
+  const it = editor.item;
+  const pc = editor.target === 'pc' ? current() : null;
+  const seg = (name, opts, value) => `<div class="seg">${Object.entries(opts).map(([k, label]) =>
+    `<button class="${value === k ? 'on' : ''}" data-act="ed-set" data-k="${name}" data-v="${k}">${esc(label)}</button>`).join('')}</div>`;
+  let fields = '';
+  if (it.kind === 'weapon') {
+    fields = `<label class="lbl">Type</label>${seg('wtype', Object.fromEntries(Object.entries(WEAPONS).map(([k, w]) => [k, w.label])), it.wtype)}
+      ${it.wtype === 'bow' || it.wtype === 'thrown' ? '' : `<label class="lbl">Damage</label>${seg('dtype', Object.fromEntries(DAMAGE.map((d) => [d, d])), it.dtype)}`}
+      <label class="check"><input type="checkbox" data-ed="mastered" ${it.mastered ? 'checked' : ''}> Mastered (weapon mastery)</label>`;
+  } else if (it.kind === 'armor') {
+    fields = `<label class="lbl">Weight</label>${seg('level', Object.fromEntries(Object.entries(ARMOR).map(([k, a]) => [k, `${a.label} · DR ${a.dr}`])), it.level)}
+      <label class="check"><input type="checkbox" data-ed="worn" ${it.worn ? 'checked' : ''}> Worn</label>`;
+  } else if (it.kind === 'spell') {
+    fields = `<label class="lbl">Spell</label><select class="field" data-ed="spell">${SPELL_NAMES.map((n) => `<option${n === it.spell ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  } else if (it.kind === 'item') {
+    fields = `<label class="lbl">Size</label>${seg('slots', { 1: '1 slot', 2: '2 slots', 3: '3 slots' }, String(it.slots))}
+      <label class="lbl">Notes</label><input class="field" data-ed="note" value="${esc(it.note)}" placeholder="e.g. 3 uses">`;
+  }
+  return `
+    <div class="scrim" data-act="ed-cancel"></div>
+    <div class="sheet-modal" role="dialog" aria-label="Item">
+      <div class="modal-head"><h3 class="serif">${editor.isNew ? 'New item' : 'Item'}</h3><span class="tile-slots num">${slotsOf(it)} slot${slotsOf(it) > 1 ? 's' : ''}</span></div>
+      <label class="lbl">Kind</label>${seg('kind', KINDS, it.kind)}
+      <label class="lbl">Description</label>
+      <input class="field" data-ed="name" value="${esc(it.name)}" placeholder="${it.kind === 'weapon' ? 'e.g. Spear' : it.kind === 'armor' ? 'e.g. Boiled leather' : it.kind === 'spell' ? 'e.g. A bone flute' : 'What is it?'}">
+      ${fields}
+      <p class="tile-meta preview">${esc(describe(it, pc).meta)}</p>
+      <div class="modal-actions">
+        ${editor.isNew ? '' : '<button class="btn quiet danger" data-act="ed-delete">Remove</button>'}
+        <button class="btn quiet" data-act="ed-cancel">Cancel</button>
+        <button class="btn accent" data-act="ed-save">Save</button>
+      </div>
+    </div>`;
+}
+
 // --- creation: the dice roll what the rules roll, the player chooses the rest ---
 function newDraft() {
   const roll = rollCharacter();
@@ -81,12 +169,9 @@ function creation() {
   const { STR, DEX, INT } = r.abilities;
   const skills = r.skills.map((s) => `<div class="skill"><span class="sname">${esc(s.name)}</span><span class="tag">${s.ab || ''}${s.focus ? ' · FOCUS' : ''}</span></div>`).join('') || '<p class="muted">No skills.</p>';
   const chips = bg.titles.map((t) => `<button class="chip${draft.title === 'the ' + t ? ' on' : ''}" data-act="title-chip" data-v="the ${esc(t)}">${esc(t)}</button>`).join('');
+  const fakePc = { skills: r.skills };
   const gear = draft.gear.map((g, i) => `
-    <div class="item-row">
-      <input class="field item-name" data-gear="${i}" value="${esc(g.name)}" placeholder="Item ${i + 1}">
-      <button class="tiny" data-act="gear-slots" data-i="${i}" aria-label="Slots used">${g.slots} slot${g.slots > 1 ? 's' : ''}</button>
-      <button class="tiny sec" data-act="gear-section" data-i="${i}" aria-label="Where it's carried">${g.section}</button>
-    </div>`).join('');
+    <div class="tile listed" data-act="gear-open" data-i="${i}"><span class="tile-body">${tile(g, fakePc)}</span><span class="tile-slots num">${slotsOf(g)}</span></div>`).join('');
 
   return `
     <a class="back" href="#/">‹ Characters</a>
@@ -111,31 +196,31 @@ function creation() {
       <p class="q">${esc(bg.question)}</p>
       <textarea class="field" data-draft="answer" placeholder="Answer…">${esc(draft.answer)}</textarea>
       <label class="lbl">Starting gear</label>
-      <p class="small muted">3 items, including weapons and armor matching your skills and any spell objects. Suggestions below; change them freely.</p>
+      <p class="small muted">3 items, including weapons and armor matching your skills and any spell objects. Tap one to describe or change it.</p>
       ${gear}
       <p class="small muted">No starting money, and a debt of 1000 cp.</p></section>
 
-    <nav class="bar"><div class="bar-inner"><button class="btn quiet" data-act="reroll">Reroll</button><button class="btn accent" data-act="create"${draft.name.trim() ? '' : ' disabled'}>Create</button></div></nav>`;
+    <nav class="bar"><div class="bar-inner"><button class="btn quiet" data-act="reroll">Reroll</button><button class="btn accent" data-act="create"${draft.name.trim() ? '' : ' disabled'}>Create</button></div></nav>
+    ${editor ? editorView() : ''}`;
 }
 
 function createFromDraft() {
   const r = draft.roll;
-  const inventory = { hands: [], quick: [], pack: [] };
-  for (const g of draft.gear) {
-    if (!g.name.trim()) continue;
-    const order = [g.section, 'hands', 'quick', 'pack'];
-    const sec = order.find((s) => used({ inventory }, s) + g.slots <= SECTIONS[s]) || g.section;
-    inventory[sec].push({ name: g.name.trim(), slots: g.slots });
-  }
-  return {
+  const pc = {
     id: crypto.randomUUID(), created: Date.now(),
     name: draft.name.trim(), title: draft.title.trim(), gender: r.gender, background: r.background,
     abilities: { ...r.abilities }, virtueVice: r.virtueVice,
     personality: draft.personality.trim(), answer: draft.answer.trim(), notes: '',
     skills: r.skills.map((s) => ({ name: s.name, ab: s.ab, text: s.text + (s.focus ? ' Spell focus: only MD that roll 5+ are expended.' : '') })),
     hpMax: r.hpMax, hp: r.hpMax, wounds: 0, mdSpent: 0,
-    armor: { ...r.armor }, inventory, small: [], cp: 0, debt: 1000, log: r.log,
+    items: [], small: [], cp: 0, debt: 1000, log: r.log,
   };
+  for (const g of draft.gear) {
+    const pref = g.kind === 'weapon' || g.kind === 'shield' ? 'hands' : g.kind === 'spell' ? 'quick' : 'pack';
+    const place = findPlace(pc.items, g, [pref, 'hands', 'quick', 'pack']);
+    if (place) pc.items.push({ ...g, ...place });
+  }
+  return pc;
 }
 
 // --- sheet ---
@@ -147,6 +232,8 @@ function sheet(pc) {
     `<button class="box${i < pc.wounds ? ' on' : ''}" data-act="wound" data-i="${i}" aria-label="Wound ${i + 1}"></button>`).join('');
   const mdPips = Array.from({ length: INT }, (_, i) =>
     `<button class="box md${i < pc.mdSpent ? ' on' : ''}" data-act="md" data-i="${i}" aria-label="Magic Die ${i + 1}"></button>`).join('');
+  const worn = pc.items.filter((it) => it.kind === 'armor' && it.worn);
+  const shield = pc.items.some((it) => it.kind === 'shield');
 
   const abilities = editing
     ? `<div class="abilities">${['STR', 'DEX', 'INT'].map((k) => `<div class="ability"><div class="label">${k}</div><div class="value num">${signed(pc.abilities[k])}</div>${stepper('ab', null, `data-k="${k}"`)}</div>`).join('')}</div>`
@@ -159,21 +246,6 @@ function sheet(pc) {
           <textarea class="field small" data-skill="${i}" data-k="text" placeholder="What it does">${esc(s.text)}</textarea>
         </div>`).join('') + `<button class="add" data-act="skill-add">+ Add skill</button>`
     : (pc.skills.map((s) => `<div class="skill"><span class="sname">${esc(s.name)}</span><span class="tag">${s.ab || ''}</span>${s.text ? `<div class="stext">${esc(s.text)}</div>` : ''}</div>`).join('') || '<p class="muted">No skills.</p>');
-
-  const inv = Object.entries(SECTIONS).map(([sec, cap]) => {
-    const u = used(pc, sec);
-    const rows = pc.inventory[sec].map((it, i) => `
-      <div class="item-row">
-        <input class="field item-name" data-item="${sec}" data-i="${i}" value="${esc(it.name)}" placeholder="Item">
-        <button class="tiny" data-act="item-slots" data-sec="${sec}" data-i="${i}" aria-label="Slots used">${it.slots}</button>
-        <button class="tiny" data-act="item-move" data-sec="${sec}" data-i="${i}" aria-label="Move to another section">⇄</button>
-        <button class="tiny danger" data-act="item-del" data-sec="${sec}" data-i="${i}" aria-label="Remove">×</button>
-      </div>`).join('');
-    return `
-      <div class="inv-sec"><span class="where">${sec}</span><span class="cap num${u > cap ? ' over' : ''}">${u} / ${cap} slots</span></div>
-      ${rows}
-      ${u < cap ? `<button class="add" data-act="item-add" data-sec="${sec}">+ Add to ${sec}</button>` : ''}`;
-  }).join('');
 
   const small = pc.small.map((x, i) => `
     <div class="item-row"><input class="field item-name" data-small="${i}" value="${esc(x)}" placeholder="Small item"><button class="tiny danger" data-act="small-del" data-i="${i}" aria-label="Remove">×</button></div>`).join('');
@@ -194,10 +266,8 @@ function sheet(pc) {
         ${editing ? stepper('hpmax', `max ${pc.hpMax}`) : stepper('hp', pc.hp)}</div>
       <div class="resource"><span><span class="label">Wounds</span><br><span class="hint">up to ${limit}, then death</span></span>
         <span class="track">${woundBoxes}<span class="death">†</span></span></div>
-      <div class="resource"><span class="grow"><span class="label">Armor</span><br>${editing
-        ? `<input class="field small" data-armor="name" value="${esc(pc.armor.name)}" placeholder="none">`
-        : `<span class="hint">${esc(pc.armor.name || 'none')}</span>`}</span>
-        ${editing ? stepper('dr', `DR ${pc.armor.dr}`) : `<span class="val num serif big">DR ${pc.armor.dr}</span>`}</div>
+      <div class="resource"><span class="grow"><span class="label">Armor</span><br><span class="hint">${worn.length ? esc(worn.map((a) => describe(a, pc).title).join(', ')) : 'none worn'}${shield ? ' · shield: +1 DR when not attacking' : ''}</span></span>
+        <span class="val num serif big">DR ${wornDR(pc)}</span></div>
       ${INT ? `<div class="resource"><span><span class="label">Magic Dice</span><br><span class="hint">${INT - pc.mdSpent} of ${INT} left · all back on a Long Rest</span></span>
         <span class="track">${mdPips}</span></div>` : ''}
     </section>
@@ -205,7 +275,9 @@ function sheet(pc) {
     <section class="section"><h2>Skills</h2>${skills}
       <div class="skill"><span class="sname">${esc(bg.name)}</span><div class="stext">${esc(bg.perk)}</div></div></section>
 
-    <section class="section"><h2>Inventory</h2>${inv}
+    <section class="section"><h2>Inventory</h2>
+      <p class="small muted">Tap a slot to add, an item to edit. Hold ⠿ to drag an item to another slot.</p>
+      ${Object.keys(SECTIONS).map((sec) => grid(pc, sec)).join('')}
       <div class="inv-sec"><span class="where">small</span><span class="cap">no slots</span></div>
       ${small}<button class="add" data-act="small-add">+ Add small item</button></section>
 
@@ -225,7 +297,8 @@ function sheet(pc) {
     ${pc.log?.length ? `<section class="section"><h2>How they were rolled</h2><table class="log">${logTable(pc.log)}</table></section>` : ''}
     ${editing ? '<section class="section"><button class="btn quiet danger" data-act="delete">Delete character</button></section>' : ''}
     <div class="ornament">· · ·</div>
-    <nav class="bar"><div class="bar-inner"><a class="btn" href="#/">Characters</a><button class="btn ${editing ? 'accent' : 'quiet wide'}" data-act="edit">${editing ? 'Done' : 'Edit'}</button></div></nav>`;
+    <nav class="bar"><div class="bar-inner"><a class="btn" href="#/">Characters</a><button class="btn ${editing ? 'accent' : 'quiet wide'}" data-act="edit">${editing ? 'Done' : 'Edit'}</button></div></nav>
+    ${editor ? editorView() : ''}`;
 }
 
 // --- routing ---
@@ -247,12 +320,16 @@ function render() {
 
 function rerender() { const y = scrollY; render(); scrollTo(0, y); }
 
-// --- interactions: typing updates data without redrawing (keeps focus); buttons redraw ---
+// --- typing: update data without redrawing, so focus stays put ---
 app.addEventListener('input', (e) => {
   const t = e.target;
+  if (editor && t.dataset.ed) {
+    editor.item[t.dataset.ed] = t.type === 'checkbox' ? t.checked : t.value;
+    if (t.type === 'checkbox' || t.tagName === 'SELECT') rerender();
+    return;
+  }
   if (location.hash === '#/new' && draft) {
     if (t.dataset.draft) draft[t.dataset.draft] = t.value;
-    if (t.dataset.gear) draft.gear[t.dataset.gear].name = t.value;
     const create = app.querySelector('[data-act="create"]');
     if (create) create.disabled = !draft.name.trim();
     return;
@@ -260,27 +337,67 @@ app.addEventListener('input', (e) => {
   const pc = current();
   if (!pc) return;
   if (t.dataset.field) pc[t.dataset.field] = t.value;
-  if (t.dataset.item) pc.inventory[t.dataset.item][t.dataset.i].name = t.value;
   if (t.dataset.small) pc.small[t.dataset.small] = t.value;
   if (t.dataset.skill) pc.skills[t.dataset.skill][t.dataset.k] = t.value;
-  if (t.dataset.armor) pc.armor.name = t.value;
   if (t.dataset.num) pc[t.dataset.num] = Math.max(0, parseInt(t.value, 10) || 0);
   upsert(pc);
 });
 
+// --- item editor actions ---
+function editorAction(act, b) {
+  const it = editor.item;
+  if (act === 'ed-set') {
+    const { k, v } = b.dataset;
+    if (k === 'kind') {
+      const fresh = newItem(v);
+      editor.item = { ...fresh, id: it.id, name: it.name, sec: it.sec, pos: it.pos };
+    } else {
+      it[k] = k === 'slots' ? Number(v) : v;
+    }
+    return true;
+  }
+  if (act === 'ed-cancel') { editor = null; return true; }
+  const pc = editor.target === 'pc' ? current() : null;
+  if (act === 'ed-delete') {
+    if (editor.target === 'pc') { pc.items = pc.items.filter((x) => x.id !== it.id); upsert(pc); }
+    else draft.gear = draft.gear.filter((x) => x.id !== it.id);
+    editor = null;
+    return true;
+  }
+  if (act === 'ed-save') {
+    if (editor.target === 'draft') {
+      const i = draft.gear.findIndex((x) => x.id === it.id);
+      if (i >= 0) draft.gear[i] = it; else draft.gear.push(it);
+      editor = null;
+      return true;
+    }
+    const others = pc.items.filter((x) => x.id !== it.id);
+    let place = editor.place || { sec: it.sec, pos: it.pos };
+    if (!fits(others, it, place.sec, place.pos)) place = findPlace(others, it, [place.sec, ...Object.keys(SECTIONS)]);
+    if (!place) { alert('There is no room for that in the inventory.'); return false; }
+    pc.items = [...others, { ...it, ...place }];
+    upsert(pc);
+    editor = null;
+    return true;
+  }
+  return false;
+}
+
 app.addEventListener('click', (e) => {
+  if (dragJustEnded) return;
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
   const i = Number(b.dataset.i);
   const dlt = Number(b.dataset.d);
 
+  if (editor && act.startsWith('ed-')) { if (editorAction(act, b)) rerender(); return; }
+
   if (location.hash === '#/new') {
     if (act === 'reroll') { draft = newDraft(); render(); scrollTo(0, 0); return; }
     if (act === 'name-roll') draft.name = pickName(draft.roll.gender);
     if (act === 'title-chip') draft.title = b.dataset.v;
-    if (act === 'gear-slots') draft.gear[i].slots = draft.gear[i].slots % 3 + 1;
-    if (act === 'gear-section') { const order = Object.keys(SECTIONS); draft.gear[i].section = order[(order.indexOf(draft.gear[i].section) + 1) % order.length]; }
+    if (act === 'gear-open') editor = { item: structuredClone(draft.gear[i]), isNew: false, target: 'draft' };
     if (act === 'create') {
       if (!draft.name.trim()) return;
       const pc = createFromDraft();
@@ -293,7 +410,6 @@ app.addEventListener('click', (e) => {
 
   const pc = current();
   if (!pc) return;
-  const sec = b.dataset.sec;
   switch (act) {
     case 'edit': editing = !editing; break;
     case 'hp': pc.hp = Math.max(0, Math.min(pc.hpMax, pc.hp + dlt)); break;
@@ -305,20 +421,12 @@ app.addEventListener('click', (e) => {
       pc.mdSpent = Math.min(pc.mdSpent, pc.abilities.INT);
       break;
     }
-    case 'dr': pc.armor.dr = Math.max(0, Math.min(3, pc.armor.dr + dlt)); break;
     case 'wound': pc.wounds = pc.wounds === i + 1 ? i : i + 1; break;
     case 'md': pc.mdSpent = pc.mdSpent === i + 1 ? i : i + 1; break;
     case 'skill-add': pc.skills.push({ name: '', ab: '', text: '' }); break;
     case 'skill-del': if (!confirm(`Remove "${pc.skills[i].name || 'this skill'}"?`)) return; pc.skills.splice(i, 1); break;
-    case 'item-add': pc.inventory[sec].push({ name: '', slots: 1 }); break;
-    case 'item-del': if (pc.inventory[sec][i].name && !confirm(`Remove "${pc.inventory[sec][i].name}"?`)) return; pc.inventory[sec].splice(i, 1); break;
-    case 'item-slots': { const it = pc.inventory[sec][i]; it.slots = it.slots % 3 + 1; break; }
-    case 'item-move': {
-      const order = Object.keys(SECTIONS);
-      const [it] = pc.inventory[sec].splice(i, 1);
-      pc.inventory[order[(order.indexOf(sec) + 1) % order.length]].push(it);
-      break;
-    }
+    case 'slot-add': editor = { item: newItem('item'), isNew: true, target: 'pc', place: { sec: b.dataset.sec, pos: Number(b.dataset.pos) } }; rerender(); return;
+    case 'item-open': { const it = pc.items.find((x) => x.id === b.dataset.id); if (it) editor = { item: structuredClone(it), isNew: false, target: 'pc' }; rerender(); return; }
     case 'small-add': pc.small.push(''); break;
     case 'small-del': pc.small.splice(i, 1); break;
     case 'delete':
@@ -329,14 +437,74 @@ app.addEventListener('click', (e) => {
   }
   upsert(pc);
   rerender();
-  // put the cursor in a freshly added text field
-  if (['item-add', 'skill-add', 'small-add'].includes(act)) {
-    const sel = act === 'item-add' ? `[data-item="${sec}"]` : act === 'skill-add' ? '[data-skill][data-k="name"]' : '[data-small]';
-    [...app.querySelectorAll(sel)].at(-1)?.focus();
-  }
+  if (act === 'skill-add') [...app.querySelectorAll('[data-skill][data-k="name"]')].at(-1)?.focus();
+  if (act === 'small-add') [...app.querySelectorAll('[data-small]')].at(-1)?.focus();
 });
 
-addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; render(); scrollTo(0, 0); });
+// --- drag and drop with pointer events (touch has no native drag) ---
+let drag = null;
+let dragJustEnded = false;
+
+app.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('[data-drag]');
+  if (!h) return;
+  const pc = current();
+  const it = pc?.items.find((x) => x.id === h.dataset.drag);
+  if (!it) return;
+  e.preventDefault();
+  const tileEl = h.closest('.tile');
+  const r = tileEl.getBoundingClientRect();
+  const ghost = tileEl.cloneNode(true);
+  ghost.classList.add('ghost');
+  Object.assign(ghost.style, { width: `${r.width}px`, left: `${r.left}px`, top: `${r.top}px`, gridRow: '', gridColumn: '' });
+  document.body.appendChild(ghost);
+  tileEl.classList.add('lifted');
+  drag = { pc, it, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, target: null, pointer: e.pointerId };
+  try { h.setPointerCapture(e.pointerId); } catch { /* simulated pointer */ }
+});
+
+app.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  drag.ghost.style.left = `${e.clientX - drag.dx}px`;
+  drag.ghost.style.top = `${e.clientY - drag.dy}px`;
+  if (e.clientY < 70) scrollBy(0, -12);
+  else if (e.clientY > innerHeight - 110) scrollBy(0, 12);
+  // the item's first slot goes where the ghost's leading edge is
+  const x = e.clientX - drag.dx + 24;
+  const y = e.clientY - drag.dy + 24;
+  const cell = [...document.querySelectorAll('.target')].find((t) => {
+    const r = t.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  });
+  document.querySelectorAll('.target.ok, .target.no').forEach((t) => t.classList.remove('ok', 'no'));
+  drag.target = null;
+  if (!cell) return;
+  const [sec, p] = cell.dataset.cell.split(':');
+  const pos = Number(p);
+  const ok = fits(drag.pc.items, drag.it, sec, pos);
+  for (let i = 0; i < slotsOf(drag.it); i++) {
+    const t = document.querySelector(`.target[data-cell="${sec}:${pos + i}"]`);
+    t?.classList.add(ok ? 'ok' : 'no');
+  }
+  if (ok) drag.target = { sec, pos };
+});
+
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  drag.ghost.remove();
+  if (drag.target) {
+    Object.assign(drag.it, drag.target);
+    upsert(drag.pc);
+  }
+  drag = null;
+  dragJustEnded = true;
+  setTimeout(() => { dragJustEnded = false; }, 50);
+  rerender();
+}
+app.addEventListener('pointerup', endDrag);
+app.addEventListener('pointercancel', endDrag);
+
+addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; render(); scrollTo(0, 0); });
 render();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

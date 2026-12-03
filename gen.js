@@ -34,7 +34,6 @@ export function rollCharacter() {
     virtueVice: VIRTUES_VICES[v - 1],
     skills: describeSkills(s),
     hpMax: 4 + (s.traits.includes('Fighting Stance') ? 3 : 0),
-    armor: armor ? { name: armor.name, dr: armor.dr } : { name: '', dr: 0 },
     gear: suggestGear(s, armor),
     log,
   };
@@ -144,28 +143,29 @@ function describeSkills(s) {
 
 const gambit = (t) => ({ slashing: 'Impair', piercing: 'Pin', bludgeoning: 'Stun' }[t]);
 
-// Suggested starting gear: weapons and armor matching the skills, then spell objects, then basics.
+// Suggested starting gear, as typed items: weapons and armor matching the skills, spell objects, then basics.
 function suggestGear(s, armor) {
   const items = [];
+  const id = () => crypto.randomUUID();
   if (s.slow.length) {
     const t = s.mastery.slow || s.slow[0];
-    items.push({ name: `${WEAPONS.slow[t]} (slow, ${t}, ${s.mastery.slow ? '1d10' : '1d8'}, two-handed)`, slots: 2, section: 'hands' });
+    items.push({ id: id(), kind: 'weapon', wtype: 'slow', dtype: t, mastered: !!s.mastery.slow, name: WEAPONS.slow[t] });
   }
   if (s.fast.length) {
     const t = s.mastery.fast || s.fast[0];
-    items.push({ name: `${WEAPONS.fast[t]} (fast, ${t}, ${s.mastery.fast ? '1d8' : '1d6'})`, slots: 1, section: 'hands' });
+    items.push({ id: id(), kind: 'weapon', wtype: 'fast', dtype: t, mastered: !!s.mastery.fast, name: WEAPONS.fast[t] });
   }
-  if (s.ranged) items.push({ name: `Bow (ranged, ${s.mastery.ranged ? '1d10' : '1d8'}, two-handed)`, slots: 2, section: 'hands' });
-  if (armor) items.push({ name: `${armor.name} (worn, DR ${armor.dr})`, slots: armor.dr, section: 'pack' });
+  if (s.ranged) items.push({ id: id(), kind: 'weapon', wtype: 'bow', dtype: 'piercing', mastered: !!s.mastery.ranged, name: 'Bow' });
+  if (armor) items.push({ id: id(), kind: 'armor', level: armor.level.toLowerCase(), worn: true, name: armor.name });
   for (const sp of s.spells) {
     const obj = pick(SPELL_OBJECTS);
-    items.push({ name: `${obj[0].toUpperCase()}${obj.slice(1)} (${sp})`, slots: 1, section: 'quick' });
+    items.push({ id: id(), kind: 'spell', spell: sp, name: obj[0].toUpperCase() + obj.slice(1) });
   }
   const hasWeapon = s.slow.length || s.fast.length || s.ranged;
   const fillers = [
-    ...(hasWeapon ? [] : [{ name: 'Dagger (fast, slashing, 1d6)', slots: 1, section: 'hands' }]),
-    { name: 'Rations ×3', slots: 1, section: 'pack' },
-    { name: 'Torch', slots: 1, section: 'pack' },
+    ...(hasWeapon ? [] : [{ id: id(), kind: 'weapon', wtype: 'fast', dtype: 'slashing', mastered: false, name: 'Dagger' }]),
+    { id: id(), kind: 'item', slots: 1, note: '3 rations', name: 'Rations' },
+    { id: id(), kind: 'item', slots: 1, note: '1 hour of light', name: 'Torch' },
   ];
   while (items.length < 3 && fillers.length) items.push(fillers.shift());
   return items;
