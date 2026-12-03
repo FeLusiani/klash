@@ -4,6 +4,17 @@ import { SECTIONS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
   slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName, spellText } from './items.js';
 
 const KEY = 'klash.characters';
+const THEME_KEY = 'klash.theme';
+const THEMES = ['auto', 'light', 'dark'];
+function theme() { try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch { return 'auto'; } }
+function applyTheme() {
+  const t = theme();
+  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1E1B17' : '#F3E6CF');
+}
+applyTheme();
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 const app = document.getElementById('app');
 
 let draft = null;     // creation in progress: { roll, name, title, personality, answer, gear }
@@ -69,7 +80,7 @@ function roster() {
       <span class="stats num">STR ${pc.abilities.STR} · DEX ${pc.abilities.DEX} · INT ${pc.abilities.INT}<br>HP ${pc.hp}/${pc.hpMax} · Wounds ${pc.wounds}/${woundLimit(pc)}</span>
     </a></li>`).join('');
   return `
-    <header class="masthead"><h1>KLASH</h1><span class="sub">Characters</span></header>
+    <header class="masthead"><h1>KLASH</h1><button class="theme" data-act="theme" aria-label="Color theme">${{ auto: 'Auto', light: 'Light', dark: 'Dark' }[theme()]}</button></header>
     ${list.length ? `<ul class="roster">${rows}</ul>` : `<p class="empty">No one has set out yet.</p>`}
     <div class="ornament">· · ·</div>
     <nav class="bar"><div class="bar-inner"><a class="btn primary" href="#/new">New character</a></div></nav>`;
@@ -399,6 +410,14 @@ app.addEventListener('click', (e) => {
   const i = Number(b.dataset.i);
   const dlt = Number(b.dataset.d);
 
+  if (act === 'theme') {
+    const next = THEMES[(THEMES.indexOf(theme()) + 1) % THEMES.length];
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* not stored: applies to this visit */ }
+    applyTheme();
+    if (next !== theme()) document.documentElement.dataset.theme = next === 'auto' ? '' : next;
+    rerender();
+    return;
+  }
   if (act === 'info-close') { info = null; rerender(); return; }
   if (act === 'spell-info') {
     const it = (location.hash === '#/new' ? draft.gear : current()?.items || []).find((x) => x.id === b.dataset.id);
