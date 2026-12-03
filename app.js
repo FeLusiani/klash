@@ -164,8 +164,7 @@ function creation() {
     <section class="section"><div class="abilities">${ability('STR', STR)}${ability('DEX', DEX)}${ability('INT', INT)}</div></section>
 
     <section class="section"><h2>Rolled</h2>${skills}
-      <div class="skill"><span class="sname">${esc(bg.name)}</span><div class="stext">${esc(bg.blurb)} ${esc(bg.perk)}</div></div>
-      <table class="log">${logTable(r.log)}</table></section>
+      <div class="skill"><span class="sname">Background: ${esc(bg.name)}</span><div class="stext">${esc(bg.blurb)} ${esc(bg.perk)}</div></div></section>
 
     <section class="section"><h2>Your choices</h2>
       <label class="lbl">Name</label>
@@ -254,7 +253,7 @@ function sheet(pc) {
     </section>
 
     <section class="section"><h2>Skills</h2>${skills}
-      <div class="skill"><span class="sname">${esc(bg.name)}</span><div class="stext">${esc(bg.perk)}</div></div></section>
+      <div class="skill"><span class="sname">Background: ${esc(bg.name)}</span><div class="stext">${esc(bg.perk)}</div></div></section>
 
     <section class="section"><h2>Inventory</h2>
       <p class="small muted">Tap a slot to add, an item to edit. Hold ⠿ to drag an item to another slot.</p>
