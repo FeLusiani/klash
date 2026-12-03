@@ -1,7 +1,7 @@
 // Network first for the app itself (so updates show at once), cache as the offline fallback.
 // Fonts are cache-first: they never change.
-const CACHE = 'klash-v17';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'gen.js', 'rules.js', 'items.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'klash-v21';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'gen.js', 'rules.js', 'items.js', 'skills.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(
   // cache: 'reload' skips the browser's HTTP cache, so a new version never stores stale copies
