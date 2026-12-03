@@ -97,6 +97,7 @@ function applySkill(ab, r, s) {
       s.mastery.ranged = true;
       return 'ranged weapon mastery';
     }
+    if (r === 7 && !s.fast.length) return proficiency('fast', s) && `dual wielder without proficiency → ${s.fast.at(-1)} fast proficiency`;
     return trait({ 3: 'Cat Walk', 4: 'Sneaky Fighter', 7: 'Dual Wielder', 8: 'Light Fingers' }[r], s);
   }
   // INT

@@ -75,7 +75,7 @@ export const SKILLS = {
     'Sneaky Fighter → attacking a creature by surprise, you roll enhanced damage.',
     'Weapon proficiency (ranged weapon).',
     'Weapon mastery (ranged). With a chosen ranged weapon you are proficient with, you deal 1d10.',
-    'Dual Wielder → your second fast weapon attack is not impaired.',
+    'Dual Wielder (requires fast weapon proficiency) → your second fast weapon attack is not impaired.',
     'Light Fingers → you count as having expertise with locks, traps and sleight of hand.',
   ],
   INT: [
