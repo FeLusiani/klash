@@ -143,3 +143,35 @@ textarea.field { min-height: 72px; }
 .back { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; font-size: 15px; }
 .ornament { text-align: center; color: var(--rule); letter-spacing: 0.6em; padding: 18px 0 0; font-family: var(--serif); }
 .danger { color: #8A3B2E; border-color: #8A3B2E; }
+
+/* editing controls */
+.lbl { display: block; margin-top: 14px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.item-row { display: flex; align-items: center; gap: 6px; }
+.item-row .field { flex: 1; min-width: 0; }
+.tiny {
+  flex: none; min-width: 44px; height: 40px; padding: 0 10px; border: 1px solid var(--rule); background: transparent;
+  color: var(--ink); font: 500 14px var(--sans); border-radius: 2px; font-variant-numeric: tabular-nums;
+}
+.tiny:active { background: var(--ink); color: var(--parchment); }
+.tiny.danger { color: #8A3B2E; }
+.add {
+  display: block; width: 100%; min-height: 44px; margin: 4px 0 6px; border: 1px dashed var(--rule); background: transparent;
+  color: var(--muted); font: 500 15px var(--sans); text-align: left; padding: 0 12px; border-radius: 2px;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 2px; }
+.chip { min-height: 36px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 18px; background: transparent; color: var(--ink); font: italic 16px var(--serif); }
+.chip.on { border-color: var(--ochre); color: var(--ochre); }
+.inv-sec { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 0 2px; }
+.inv-sec .where { font-size: 12px; font-weight: 700; letter-spacing: 0.12em; color: var(--ink); text-transform: uppercase; }
+.inv-sec .cap { font-size: 13px; color: var(--muted); }
+.inv-sec .cap.over { color: #8A3B2E; font-weight: 700; }
+.num-in { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.num-in .field { width: 96px; text-align: right; font-family: var(--serif); font-size: 20px; border-bottom-color: var(--rule); }
+.grow { flex: 1; min-width: 0; }
+.big { font-size: 22px; }
+.btn:disabled { opacity: 0.35; }
+.btn.wide { flex: 1; }
+.ability .stepper { justify-content: center; margin-top: 6px; }
+.ability .stepper button { width: 40px; height: 40px; }
+.stepper .val { white-space: nowrap; }
+.tiny.sec { width: 68px; }
