@@ -1,9 +1,10 @@
 import { BACKGROUNDS, NAMES } from './rules.js';
 import { rollCharacter } from './gen.js';
+import { SKILL_DEFS, DTYPES, buildSkill } from './skills.js';
 import { SECTIONS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
   slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName, spellText } from './items.js';
 
-const VERSION = 'v17';
+const VERSION = 'v21';
 const KEY = 'klash.characters';
 const THEME_KEY = 'klash.theme';
 const THEMES = ['auto', 'light', 'dark'];
@@ -23,6 +24,8 @@ let draft = null;     // creation in progress: { roll, name, title, personality,
 let editing = false;  // sheet edit mode (abilities, HP max, skills)
 let editor = null;    // open item editor: { item, isNew, target: 'pc' | 'draft', place? }
 let info = null;      // open spell card: { title, text }
+let picker = null;    // open skill picker: { ab, key, dtype, armor, spell, name, text }
+let roll = null;      // open roll card (see rollView)
 
 // --- storage (each browser keeps its own roster) ---
 function load() {
@@ -70,7 +73,7 @@ const woundLimit = (pc) => 4 + pc.abilities.STR;
 const pickName = (gender) => NAMES[gender][Math.floor(Math.random() * NAMES[gender].length)];
 const stepper = (act, val, extra = '') =>
   `<span class="stepper"><button data-act="${act}" data-d="-1" ${extra} aria-label="Decrease">−</button>${val === null ? '' : `<span class="val num">${val}</span>`}<button data-act="${act}" data-d="1" ${extra} aria-label="Increase">+</button></span>`;
-const ability = (k, v) => `<div class="ability"><div class="label">${k}</div><div class="value num">${signed(v)}</div><div class="def num">def ${6 + v}</div></div>`;
+const ability = (k, v, tap = false) => `<div class="ability${tap ? ' tap' : ''}"${tap ? ` data-act="roll-ab" data-k="${k}"` : ''}><div class="label">${k}</div><div class="value num">${signed(v)}</div><div class="def num">def ${6 + v}</div></div>`;
 const logTable = (log) => log.map((l) => `<tr><td>${esc(l.step)}</td><td class="num">${esc(l.roll)}</td><td>${esc(l.result)}</td></tr>`).join('');
 
 // --- roster ---
@@ -105,7 +108,9 @@ function grid(pc, sec) {
     return `<div class="tile" style="grid-row:${it.pos + 1} / span ${n}" data-act="item-open" data-id="${it.id}">
       <span class="handle" data-drag="${it.id}" aria-label="Drag">⠿</span>
       <span class="tile-body">${tile(it, pc)}</span>
-      <span class="tile-slots num">${n}</span></div>`;
+      ${it.kind === 'weapon' ? `<button class="die" data-act="roll-dmg" data-id="${it.id}" aria-label="Roll damage">⚂ ${describe(it, pc).die}</button>`
+        : it.kind === 'spell' ? `<button class="die" data-act="cast" data-id="${it.id}" aria-label="Cast">✦ Cast</button>`
+        : `<span class="tile-slots num">${n}</span>`}</div>`;
   });
   const free = [];
   for (let p = 0; p < cap; p++)
@@ -154,7 +159,7 @@ function editorView() {
       ${fields}
       <p class="tile-meta preview">${esc(describe(it, pc).meta)}</p>
       <div class="modal-actions">
-        ${editor.isNew ? '' : '<button class="btn quiet danger" data-act="ed-delete">Remove</button>'}
+        ${editor.isNew ? '' : '<button class="btn quiet danger" data-act="ed-delete">Delete</button>'}
         <button class="btn quiet" data-act="ed-cancel">Cancel</button>
         <button class="btn accent" data-act="ed-save">Save</button>
       </div>
@@ -170,6 +175,155 @@ function infoView() {
       <p class="small muted">[dice] is the number of Magic Dice rolled, [sum] their total. MD that roll 4+ are expended.</p>
       <div class="modal-actions"><button class="btn primary" data-act="info-close">Close</button></div>
     </div>`;
+}
+
+function pickerView() {
+  const p = picker;
+  const seg = (k, opts, v) => `<div class="seg">${opts.map(([val, label]) =>
+    `<button class="${v === val ? 'on' : ''}" data-act="pk-set" data-k="${k}" data-v="${esc(val)}">${esc(label)}</button>`).join('')}</div>`;
+  let body = '';
+  if (p.ab === 'Custom') {
+    body = `<label class="lbl">Name</label><input class="field" data-pk="name" value="${esc(p.name)}" placeholder="e.g. Sailor">
+      <label class="lbl">What it does</label><textarea class="field" data-pk="text" placeholder="e.g. Advantage on checks at sea">${esc(p.text)}</textarea>`;
+  } else {
+    const defs = SKILL_DEFS[p.ab];
+    const def = defs.find((d) => d.key === p.key) || defs[0];
+    body = `<label class="lbl">Skill</label><select class="field" data-pk="key">${defs.map((d) => `<option value="${d.key}"${d.key === def.key ? ' selected' : ''}>${esc(d.label)}</option>`).join('')}</select>`;
+    if (def.param === 'dtype') body += `<label class="lbl">Damage type</label>${seg('dtype', DTYPES.map((d) => [d, d]), p.dtype)}`;
+    if (def.param === 'armor') body += `<label class="lbl">Level</label>${seg('armor', ['Light', 'Medium', 'Heavy'].map((a) => [a, a]), p.armor)}`;
+    if (def.param === 'spell') body += `<label class="lbl">Spell</label><select class="field" data-pk="spell">${SPELL_NAMES.map((n) => `<option${n === p.spell ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+    const sk = buildSkill({ ...p, key: def.key });
+    body += `<div class="skill"><span class="sname">${esc(sk.name)}</span><span class="tag">${p.ab}</span>${sk.text ? `<div class="stext">${esc(sk.text)}</div>` : ''}</div>`;
+  }
+  const ready = p.ab !== 'Custom' || p.name.trim();
+  return `
+    <div class="scrim" data-act="pk-cancel"></div>
+    <div class="sheet-modal" role="dialog" aria-label="Add a skill">
+      <div class="modal-head"><h3 class="serif">Add a skill</h3></div>
+      <label class="lbl">Ability</label>${seg('ab', [['STR', 'STR'], ['DEX', 'DEX'], ['INT', 'INT'], ['Custom', 'Custom']], p.ab)}
+      ${body}
+      <div class="modal-actions"><button class="btn quiet" data-act="pk-cancel">Cancel</button><button class="btn accent" data-act="pk-add"${ready ? '' : ' disabled'}>Add</button></div>
+    </div>`;
+}
+
+// --- rolling ---
+const d = (n) => 1 + Math.floor(Math.random() * n);
+const MISHAPS = [
+  'Spell backfires (as if cast against the caster instead of the target).',
+  'Spell backfires (as if cast against both the caster and the target).',
+  'All MD roll maximum.',
+  'Spell cannot be used for 3 hours.',
+  'Spell cannot be used until a Long Rest.',
+  'Spell attunes to a random person or creature nearby.',
+];
+const hasSkill = (pc, name) => pc.skills.some((s) => s.name.toLowerCase() === name.toLowerCase());
+
+function abilityRoll(pc, k, mode = '') {
+  const rolls = mode ? [d(12), d(12)] : [d(12)];
+  const kept = mode === 'adv' ? Math.max(...rolls) : mode === 'dis' ? Math.min(...rolls) : rolls[0];
+  const bonus = pc.abilities[k];
+  return { type: 'check', k, mode, range: [1 + bonus, 12 + bonus], title: `${k} check${mode ? (mode === 'adv' ? ' · advantage' : ' · disadvantage') : ''}`,
+    total: kept + bonus, detail: `d12 ${rolls.length > 1 ? `[${rolls.join(', ')}] → ${kept}` : `[${kept}]`} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)}`,
+    note: `Beat the target number (e.g. 7), or an opponent's defense (6 + their ability).` };
+}
+
+function damageRoll(pc, it) {
+  const die = describe(it, pc).die;
+  const sides = Number(die.split('d')[1]);
+  const r = d(sides);
+  const notes = [];
+  if (r >= 8) notes.push('8+: a strong gambit (automatic, or a bigger effect) instead of damage.');
+  else if (r >= 4) notes.push('4+: you may give up this damage for a gambit.');
+  notes.push('Evade or Push can use a die of any value. In a clash, only the higher die deals damage, and the loser gets no gambit.');
+  return { type: 'damage', range: [1, sides], title: `${describe(it, pc).title} · damage`, total: r, detail: `${die} [${r}]`, note: notes.join(' ') };
+}
+
+function castRoll(pc, it, n) {
+  let rolls = Array.from({ length: n }, () => d(6));
+  const doubles = new Set(rolls).size < rolls.length;
+  let mishap = '';
+  if (doubles) {
+    const m = d(6);
+    mishap = `Doubles! Mishap d6 [${m}]: ${MISHAPS[m - 1]}`;
+    if (m === 3) rolls = rolls.map(() => 6);
+  }
+  const focus = hasSkill(pc, `Spell focus: ${it.spell}`);
+  const spent = rolls.filter((r) => r >= (focus ? 5 : 4)).length;
+  pc.mdSpent = Math.min(pc.abilities.INT, pc.mdSpent + spent);
+  const sum = rolls.reduce((a, b) => a + b, 0);
+  // thresholds like "At 3 [dice]" stay words; the rest gets the rolled numbers
+  const text = spellText(it).replace(/(\d+) \[dice\]/g, '$1 dice').replaceAll('[dice]', String(n)).replaceAll('[sum]', String(sum));
+  return { type: 'cast', range: [n, 6 * n], title: `${it.spell || 'Spell'}`, total: sum, detail: `MD [${rolls.join(', ')}] · [dice] = ${n} · [sum] = ${sum}`,
+    note: `${text}`, extra: `${spent} MD expended${focus ? ' (spell focus: only 5+)' : ''}. ${pc.abilities.INT - pc.mdSpent} of ${pc.abilities.INT} left.`, mishap };
+}
+
+function criticalRoll(pc) {
+  const w = pc.wounds;
+  const limit = woundLimit(pc);
+  if (w > limit) return { type: 'crit', title: 'Wound', total: '†', detail: `${w} Wounds, more than ${limit}`, note: 'Past the limit: the character dies.' };
+  const adv = hasSkill(pc, 'Unyielding');
+  const rolls = adv ? [d(12), d(12)] : [d(12)];
+  const kept = Math.max(...rolls);
+  const total = kept + pc.abilities.STR;
+  const ok = total > 6 + w;
+  return { type: 'crit', range: [1 + pc.abilities.STR, 12 + pc.abilities.STR], title: `Critical check${adv ? ' · Unyielding' : ''}`, total, ok,
+    detail: `d12 ${rolls.length > 1 ? `[${rolls.join(', ')}] → ${kept}` : `[${kept}]`} + ${pc.abilities.STR} vs ${6 + w}`,
+    note: ok ? 'Success: still standing.' : 'Failure: dying. You can only crawl weakly, grasping for life, and die within an hour unless stabilized (time and bandages). Outside combat, the check succeeds automatically.' };
+}
+
+function rollView() {
+  const r = roll;
+  if (r.type === 'pick-md') {
+    const pc = current();
+    const left = pc.abilities.INT - pc.mdSpent;
+    const it = pc.items.find((x) => x.id === r.id);
+    return `
+      <div class="scrim" data-act="roll-close"></div>
+      <div class="sheet-modal" role="dialog" aria-label="Cast">
+        <div class="modal-head"><h3 class="serif">Cast ${esc(it.spell || 'spell')}</h3><span class="tile-slots num">${left} of ${pc.abilities.INT} MD left</span></div>
+        <p class="spell-text small">${esc(spellText(it))}</p>
+        ${left ? `<label class="lbl">How many Magic Dice?</label><div class="seg">${Array.from({ length: left }, (_, i) =>
+          `<button data-act="cast-n" data-n="${i + 1}">${i + 1}</button>`).join('')}</div>
+          <p class="small muted">MD that roll 4+ are expended. Doubles roll on the mishap table.</p>`
+        : '<p class="tile-warn">No Magic Dice left: they all come back on a Long Rest.</p>'}
+        <div class="modal-actions"><button class="btn quiet" data-act="roll-close">Cancel</button></div>
+      </div>`;
+  }
+  const verdict = r.type === 'crit' && r.total !== '†' ? `<span class="verdict ${r.ok ? 'good' : 'bad'}">${r.ok ? 'Standing' : 'Dying'}</span>` : '';
+  return `
+    <div class="scrim" data-act="roll-close"></div>
+    <div class="sheet-modal roll${r.fresh ? ' rolling' : ''}" role="dialog" aria-label="Roll">
+      <div class="modal-head"><h3 class="serif">${esc(r.title)}</h3></div>
+      <div class="roll-total num"><span class="roll-n">${esc(String(r.total))}</span>${verdict}</div>
+      <div class="roll-detail num">${esc(r.detail)}</div>
+      ${r.mishap ? `<p class="tile-warn roll-mishap">${esc(r.mishap)}</p>` : ''}
+      ${r.note ? `<p class="${r.type === 'cast' ? 'spell-text' : 'small muted'}">${esc(r.note)}</p>` : ''}
+      ${r.extra ? `<p class="small muted">${esc(r.extra)}</p>` : ''}
+      <div class="modal-actions">
+        ${r.type === 'check' ? `<button class="btn quiet" data-act="roll-adv">Advantage</button><button class="btn quiet" data-act="roll-dis">Disadvantage</button>` : ''}
+        <button class="btn primary" data-act="roll-close">Close</button>
+      </div>
+    </div>`;
+}
+
+// The dice tumble for a moment before they land, like real ones.
+function animateRoll() {
+  if (!roll?.fresh) return;
+  const r = roll;
+  r.fresh = false;
+  const card = app.querySelector('.sheet-modal.roll');
+  const n = card?.querySelector('.roll-n');
+  if (!card || !n || !r.range) { card?.classList.remove('rolling'); return; }
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [lo, hi] = r.range;
+  const end = performance.now() + (reduced ? 250 : 800);
+  const tick = () => {
+    if (roll !== r) return; // closed or replaced meanwhile
+    if (performance.now() >= end) { n.textContent = String(r.total); card.classList.remove('rolling'); return; }
+    if (!reduced) n.textContent = String(lo + Math.floor(Math.random() * (hi - lo + 1)));
+    setTimeout(tick, 70);
+  };
+  tick();
 }
 
 // --- creation: the dice roll what the rules roll, the player chooses the rest ---
@@ -215,7 +369,7 @@ function creation() {
       <p class="small muted">No starting money, and a debt of 1000 cp.</p></section>
 
     <nav class="bar"><div class="bar-inner"><button class="btn quiet" data-act="reroll">Reroll</button><button class="btn accent" data-act="create"${draft.name.trim() ? '' : ' disabled'}>Create</button></div></nav>
-    ${editor ? editorView() : ''}${info ? infoView() : ''}`;
+    ${editor ? editorView() : ''}${info ? infoView() : ''}${picker ? pickerView() : ''}${roll ? rollView() : ''}`;
 }
 
 function createFromDraft() {
@@ -249,18 +403,18 @@ function sheet(pc) {
 
   const abilities = editing
     ? `<div class="abilities">${['STR', 'DEX', 'INT'].map((k) => `<div class="ability"><div class="label">${k}</div><div class="value num">${signed(pc.abilities[k])}</div>${stepper('ab', null, `data-k="${k}"`)}</div>`).join('')}</div>`
-    : `<div class="abilities">${ability('STR', STR)}${ability('DEX', DEX)}${ability('INT', INT)}</div>`;
+    : `<div class="abilities">${ability('STR', STR, true)}${ability('DEX', DEX, true)}${ability('INT', INT, true)}</div>`;
 
   const skills = editing
     ? pc.skills.map((s, i) => `
         <div class="skill">
-          <div class="item-row"><input class="field" data-skill="${i}" data-k="name" value="${esc(s.name)}" placeholder="Skill"><button class="tiny danger" data-act="skill-del" data-i="${i}" aria-label="Remove skill">×</button></div>
+          <div class="item-row"><input class="field" data-skill="${i}" data-k="name" value="${esc(s.name)}" placeholder="Skill"><button class="tiny danger" data-act="skill-del" data-i="${i}" aria-label="Delete skill">×</button></div>
           <textarea class="field small" data-skill="${i}" data-k="text" placeholder="What it does">${esc(s.text)}</textarea>
         </div>`).join('') + `<button class="add" data-act="skill-add">+ Add skill</button>`
     : (pc.skills.map((s) => `<div class="skill"><span class="sname">${esc(s.name)}</span><span class="tag">${s.ab || ''}</span>${s.text ? `<div class="stext">${esc(s.text)}</div>` : ''}</div>`).join('') || '<p class="muted">No skills.</p>');
 
   const small = pc.small.map((x, i) => `
-    <div class="item-row"><input class="field item-name" data-small="${i}" value="${esc(x)}" placeholder="Small item"><button class="tiny danger" data-act="small-del" data-i="${i}" aria-label="Remove">×</button></div>`).join('');
+    <div class="item-row"><input class="field item-name" data-small="${i}" value="${esc(x)}" placeholder="Small item"><button class="tiny danger" data-act="small-del" data-i="${i}" aria-label="Delete">×</button></div>`).join('');
 
   return `
     <a class="back" href="#/">‹ Characters</a>
@@ -310,7 +464,7 @@ function sheet(pc) {
     ${editing ? '<section class="section"><button class="btn quiet danger" data-act="delete">Delete character</button></section>' : ''}
     <div class="ornament">· · ·</div>
     <nav class="bar"><div class="bar-inner"><a class="btn" href="#/">Characters</a><button class="btn ${editing ? 'accent' : 'quiet wide'}" data-act="edit">${editing ? 'Done' : 'Edit'}</button></div></nav>
-    ${editor ? editorView() : ''}${info ? infoView() : ''}`;
+    ${editor ? editorView() : ''}${info ? infoView() : ''}${picker ? pickerView() : ''}${roll ? rollView() : ''}`;
 }
 
 // --- routing ---
@@ -335,6 +489,12 @@ function rerender() { const y = scrollY; render(); scrollTo(0, y); }
 // --- typing: update data without redrawing, so focus stays put ---
 app.addEventListener('input', (e) => {
   const t = e.target;
+  if (picker && t.dataset.pk) {
+    picker[t.dataset.pk] = t.value;
+    if (t.tagName === 'SELECT') rerender();
+    else { const add = app.querySelector('[data-act="pk-add"]'); if (add) add.disabled = picker.ab === 'Custom' && !picker.name.trim(); }
+    return;
+  }
   if (editor && t.dataset.ed) {
     const it = editor.item;
     const before = it.name;
@@ -381,6 +541,7 @@ function editorAction(act, b) {
   if (act === 'ed-cancel') { editor = null; return true; }
   const pc = editor.target === 'pc' ? current() : null;
   if (act === 'ed-delete') {
+    if (!confirm(`Delete ${it.name ? `"${it.name}"` : 'this item'}?`)) return false;
     if (editor.target === 'pc') { pc.items = pc.items.filter((x) => x.id !== it.id); upsert(pc); }
     else draft.gear = draft.gear.filter((x) => x.id !== it.id);
     editor = null;
@@ -421,6 +582,36 @@ app.addEventListener('click', (e) => {
     rerender();
     return;
   }
+  if (act.startsWith('roll-') || act === 'cast' || act === 'cast-n') {
+    const pc = current();
+    if (!pc) return;
+    if (act === 'roll-close') roll = null;
+    else if (act === 'roll-ab') roll = abilityRoll(pc, b.dataset.k);
+    else if (act === 'roll-adv' || act === 'roll-dis') roll = abilityRoll(pc, roll.k, act === 'roll-adv' ? 'adv' : 'dis');
+    else if (act === 'roll-dmg') roll = damageRoll(pc, pc.items.find((x) => x.id === b.dataset.id));
+    else if (act === 'cast') roll = { type: 'pick-md', id: b.dataset.id };
+    else if (act === 'cast-n') { roll = castRoll(pc, pc.items.find((x) => x.id === roll.id), Number(b.dataset.n)); upsert(pc); }
+    if (roll && roll.type !== 'pick-md' && act !== 'roll-close') roll.fresh = true;
+    rerender();
+    animateRoll();
+    return;
+  }
+  if (act === 'pk-cancel') { picker = null; rerender(); return; }
+  if (act === 'pk-set') {
+    picker[b.dataset.k] = b.dataset.v;
+    if (b.dataset.k === 'ab' && b.dataset.v !== 'Custom') picker.key = SKILL_DEFS[b.dataset.v][0].key;
+    rerender();
+    return;
+  }
+  if (act === 'pk-add') {
+    const pc = current();
+    if (!pc || (picker.ab === 'Custom' && !picker.name.trim())) return;
+    pc.skills.push(buildSkill(picker));
+    upsert(pc);
+    picker = null;
+    rerender();
+    return;
+  }
   if (act === 'info-close') { info = null; rerender(); return; }
   if (act === 'spell-info') {
     const it = (location.hash === '#/new' ? draft.gear : current()?.items || []).find((x) => x.id === b.dataset.id);
@@ -458,14 +649,19 @@ app.addEventListener('click', (e) => {
       pc.mdSpent = Math.min(pc.mdSpent, pc.abilities.INT);
       break;
     }
-    case 'wound': pc.wounds = Math.max(0, Math.min(woundLimit(pc) + 1, pc.wounds + dlt)); break;
+    case 'wound': {
+      const before = pc.wounds;
+      pc.wounds = Math.max(0, Math.min(woundLimit(pc) + 1, pc.wounds + dlt));
+      if (pc.wounds > before) { roll = criticalRoll(pc); roll.fresh = true; }
+      break;
+    }
     case 'md': pc.mdSpent = pc.mdSpent === i + 1 ? i : i + 1; break;
-    case 'skill-add': pc.skills.push({ name: '', ab: '', text: '' }); break;
-    case 'skill-del': if (!confirm(`Remove "${pc.skills[i].name || 'this skill'}"?`)) return; pc.skills.splice(i, 1); break;
+    case 'skill-add': picker = { ab: 'STR', key: SKILL_DEFS.STR[0].key, dtype: 'slashing', armor: 'Light', spell: SPELL_NAMES[0], name: '', text: '' }; rerender(); return;
+    case 'skill-del': if (!confirm(`Delete "${pc.skills[i].name || 'this skill'}"?`)) return; pc.skills.splice(i, 1); break;
     case 'slot-add': editor = { item: newItem('item'), isNew: true, target: 'pc', place: { sec: b.dataset.sec, pos: Number(b.dataset.pos) } }; rerender(); return;
     case 'item-open': { const it = pc.items.find((x) => x.id === b.dataset.id); if (it) editor = { item: structuredClone(it), isNew: false, target: 'pc' }; rerender(); return; }
     case 'small-add': pc.small.push(''); break;
-    case 'small-del': pc.small.splice(i, 1); break;
+    case 'small-del': if (pc.small[i] && !confirm(`Delete "${pc.small[i]}"?`)) return; pc.small.splice(i, 1); break;
     case 'delete':
       if (!confirm(`Delete ${pc.name} for good?`)) return;
       save(load().filter((p) => p.id !== pc.id)); editing = false; location.hash = '#/';
@@ -474,7 +670,7 @@ app.addEventListener('click', (e) => {
   }
   upsert(pc);
   rerender();
-  if (act === 'skill-add') [...app.querySelectorAll('[data-skill][data-k="name"]')].at(-1)?.focus();
+  animateRoll();
   if (act === 'small-add') [...app.querySelectorAll('[data-small]')].at(-1)?.focus();
 });
 
@@ -541,7 +737,7 @@ function endDrag(e) {
 app.addEventListener('pointerup', endDrag);
 app.addEventListener('pointercancel', endDrag);
 
-addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; info = null; render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; info = null; picker = null; roll = null; render(); scrollTo(0, 0); });
 render();
 
 if ('serviceWorker' in navigator) {

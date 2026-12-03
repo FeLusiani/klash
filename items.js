@@ -76,6 +76,7 @@ export function describe(it, pc) {
     return {
       title: it.name || `${w.label} weapon`,
       meta: `${w.label}${ranged ? '' : ` · ${it.dtype}`} · ${die} · ${w.note}`,
+      die,
       warn: prof ? '' : 'no proficiency: impaired',
     };
   }
