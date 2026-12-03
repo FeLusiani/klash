@@ -110,8 +110,8 @@ export const NAMES = {
 };
 
 export const WEAPONS = {
-  fast: { slashing: 'Short sword', piercing: 'Stiletto', bludgeoning: 'Staff' },
-  slow: { slashing: 'Battle axe', piercing: 'Spear', bludgeoning: 'Mace' },
+  fast: { slashing: 'Dagger', piercing: 'Stiletto', bludgeoning: 'Staff' },
+  slow: { slashing: 'Axe', piercing: 'Spear', bludgeoning: 'Mace' },
 };
 
 export const ARMOR = [null, { name: 'Gambeson', level: 'Light', dr: 1 },

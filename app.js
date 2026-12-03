@@ -1,7 +1,7 @@
 import { BACKGROUNDS, NAMES } from './rules.js';
 import { rollCharacter } from './gen.js';
-import { SECTIONS, COLS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
-  slotsOf, newItem, describe, wornDR, fits, findPlace } from './items.js';
+import { SECTIONS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
+  slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName } from './items.js';
 
 const KEY = 'klash.characters';
 const app = document.getElementById('app');
@@ -80,44 +80,27 @@ function tile(it, pc, extra = '') {
   return `<span class="tile-title">${esc(d.title)}</span><span class="tile-meta">${esc(d.meta)}</span>${d.warn ? `<span class="tile-warn">${esc(d.warn)}</span>` : ''}${extra}`;
 }
 
-// The slot grid of one section: items as tiles spanning their slots, empty slots as targets.
+// One section: one full-width row per slot. An item covers as many rows as it takes slots.
 function grid(pc, sec) {
   const cap = SECTIONS[sec];
-  const rows = Math.ceil(cap / COLS);
-  const cells = [];
   const covered = new Set();
-  for (const it of pc.items.filter((x) => x.sec === sec)) {
+  const tiles = pc.items.filter((x) => x.sec === sec).map((it) => {
     const n = slotsOf(it);
     for (let i = 0; i < n; i++) covered.add(it.pos + i);
-    // split the item into one piece per grid row it touches
-    let start = it.pos;
-    let first = true;
-    while (start < it.pos + n) {
-      const row = Math.floor(start / COLS);
-      const end = Math.min(it.pos + n, (row + 1) * COLS);
-      const col = start % COLS;
-      const style = `grid-row:${row + 1};grid-column:${col + 1} / span ${end - start}`;
-      cells.push(first
-        ? `<div class="tile" style="${style}" data-act="item-open" data-id="${it.id}">
-             <span class="handle" data-drag="${it.id}" aria-label="Drag">⠿</span>
-             <span class="tile-body">${tile(it, pc)}</span>
-             <span class="tile-slots num">${n}</span></div>`
-        : `<div class="tile cont" style="${style}" data-act="item-open" data-id="${it.id}"><span class="tile-meta">↳ ${esc(describe(it, pc).title)}</span></div>`);
-      first = false;
-      start = end;
-    }
-  }
-  for (let p = 0; p < cap; p++) {
-    if (covered.has(p)) continue;
-    cells.push(`<button class="slot" style="grid-row:${Math.floor(p / COLS) + 1};grid-column:${(p % COLS) + 1}" data-act="slot-add" data-sec="${sec}" data-pos="${p}" data-cell="${sec}:${p}" aria-label="Add to ${sec}">+</button>`);
-  }
-  // drop targets cover every cell, under the tiles
-  const targets = Array.from({ length: cap }, (_, p) =>
-    `<div class="target" style="grid-row:${Math.floor(p / COLS) + 1};grid-column:${(p % COLS) + 1}" data-cell="${sec}:${p}"></div>`).join('');
-  const used = pc.items.filter((x) => x.sec === sec).reduce((s, x) => s + slotsOf(x), 0);
+    return `<div class="tile" style="grid-row:${it.pos + 1} / span ${n}" data-act="item-open" data-id="${it.id}">
+      <span class="handle" data-drag="${it.id}" aria-label="Drag">⠿</span>
+      <span class="tile-body">${tile(it, pc)}</span>
+      <span class="tile-slots num">${n}</span></div>`;
+  });
+  const free = [];
+  for (let p = 0; p < cap; p++)
+    if (!covered.has(p)) free.push(`<button class="slot" style="grid-row:${p + 1}" data-act="slot-add" data-sec="${sec}" data-pos="${p}" aria-label="Add to ${sec}">+</button>`);
+  // drop targets sit under every row
+  const targets = Array.from({ length: cap }, (_, p) => `<div class="target" style="grid-row:${p + 1}" data-cell="${sec}:${p}"></div>`).join('');
+  const used = [...covered].length;
   return `
     <div class="inv-sec"><span class="where">${sec}</span><span class="cap num">${used} / ${cap} slots</span></div>
-    <div class="grid" style="grid-template-rows:repeat(${rows}, minmax(64px, auto))">${targets}${cells.join('')}</div>`;
+    <div class="grid" style="grid-template-rows:repeat(${cap}, minmax(52px, auto))">${targets}${tiles.join('')}${free.join('')}</div>`;
 }
 
 // --- item editor (bottom sheet) ---
@@ -228,8 +211,6 @@ function sheet(pc) {
   const bg = BACKGROUNDS[pc.background];
   const { STR, DEX, INT } = pc.abilities;
   const limit = woundLimit(pc);
-  const woundBoxes = Array.from({ length: limit }, (_, i) =>
-    `<button class="box${i < pc.wounds ? ' on' : ''}" data-act="wound" data-i="${i}" aria-label="Wound ${i + 1}"></button>`).join('');
   const mdPips = Array.from({ length: INT }, (_, i) =>
     `<button class="box md${i < pc.mdSpent ? ' on' : ''}" data-act="md" data-i="${i}" aria-label="Magic Die ${i + 1}"></button>`).join('');
   const worn = pc.items.filter((it) => it.kind === 'armor' && it.worn);
@@ -262,10 +243,10 @@ function sheet(pc) {
 
     <section class="section">
       <h2>Condition</h2>
-      <div class="resource"><span><span class="label">Hit Points</span><br><span class="hint">${editing ? 'set the maximum' : `max ${pc.hpMax}`}</span></span>
-        ${editing ? stepper('hpmax', `max ${pc.hpMax}`) : stepper('hp', pc.hp)}</div>
-      <div class="resource"><span><span class="label">Wounds</span><br><span class="hint">up to ${limit}, then death</span></span>
-        <span class="track">${woundBoxes}<span class="death">†</span></span></div>
+      <div class="resource"><span><span class="label">Hit Points</span><br><span class="hint">${editing ? 'set the maximum' : 'all back on catching your breath'}</span></span>
+        ${editing ? stepper('hpmax', `max ${pc.hpMax}`) : stepper('hp', `${pc.hp} / ${pc.hpMax}`)}</div>
+      <div class="resource${pc.wounds > limit ? ' dead' : ''}"><span><span class="label">Wounds</span><br><span class="hint">${pc.wounds > limit ? '† dead' : 'one more than max is death'}</span></span>
+        ${stepper('wound', `${pc.wounds} / ${limit}`)}</div>
       <div class="resource"><span class="grow"><span class="label">Armor</span><br><span class="hint">${worn.length ? esc(worn.map((a) => describe(a, pc).title).join(', ')) : 'none worn'}${shield ? ' · shield: +1 DR when not attacking' : ''}</span></span>
         <span class="val num serif big">DR ${wornDR(pc)}</span></div>
       ${INT ? `<div class="resource"><span><span class="label">Magic Dice</span><br><span class="hint">${INT - pc.mdSpent} of ${INT} left · all back on a Long Rest</span></span>
@@ -350,9 +331,10 @@ function editorAction(act, b) {
     const { k, v } = b.dataset;
     if (k === 'kind') {
       const fresh = newItem(v);
-      editor.item = { ...fresh, id: it.id, name: it.name, sec: it.sec, pos: it.pos };
+      editor.item = { ...fresh, id: it.id, name: isDefaultName(it.name) ? fresh.name : it.name, sec: it.sec, pos: it.pos };
     } else {
       it[k] = k === 'slots' ? Number(v) : v;
+      if (isDefaultName(it.name)) it.name = defaultName(it); // the default follows the choices until the player writes their own
     }
     return true;
   }
@@ -421,7 +403,7 @@ app.addEventListener('click', (e) => {
       pc.mdSpent = Math.min(pc.mdSpent, pc.abilities.INT);
       break;
     }
-    case 'wound': pc.wounds = pc.wounds === i + 1 ? i : i + 1; break;
+    case 'wound': pc.wounds = Math.max(0, Math.min(woundLimit(pc) + 1, pc.wounds + dlt)); break;
     case 'md': pc.mdSpent = pc.mdSpent === i + 1 ? i : i + 1; break;
     case 'skill-add': pc.skills.push({ name: '', ab: '', text: '' }); break;
     case 'skill-del': if (!confirm(`Remove "${pc.skills[i].name || 'this skill'}"?`)) return; pc.skills.splice(i, 1); break;
