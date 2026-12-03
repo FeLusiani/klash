@@ -1,7 +1,7 @@
 import { BACKGROUNDS, NAMES } from './rules.js';
 import { rollCharacter } from './gen.js';
 import { SECTIONS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
-  slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName } from './items.js';
+  slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName, spellText } from './items.js';
 
 const KEY = 'klash.characters';
 const app = document.getElementById('app');
@@ -9,6 +9,7 @@ const app = document.getElementById('app');
 let draft = null;     // creation in progress: { roll, name, title, personality, answer, gear }
 let editing = false;  // sheet edit mode (abilities, HP max, skills)
 let editor = null;    // open item editor: { item, isNew, target: 'pc' | 'draft', place? }
+let info = null;      // open spell card: { title, text }
 
 // --- storage (each browser keeps its own roster) ---
 function load() {
@@ -77,7 +78,7 @@ function roster() {
 // --- item tiles ---
 function tile(it, pc, extra = '') {
   const d = describe(it, pc);
-  return `<span class="tile-title">${esc(d.title)}</span><span class="tile-meta">${esc(d.meta)}</span>${d.warn ? `<span class="tile-warn">${esc(d.warn)}</span>` : ''}${extra}`;
+  return `<span class="tile-title">${esc(d.title)}</span><span class="tile-meta">${esc(d.meta)}${d.text && it.id ? ` <button class="info" data-act="spell-info" data-id="${it.id}" aria-label="What the spell does">ⓘ</button>` : ''}</span>${d.warn ? `<span class="tile-warn">${esc(d.warn)}</span>` : ''}${extra}`;
 }
 
 // One section: one full-width row per slot. An item covers as many rows as it takes slots.
@@ -118,7 +119,13 @@ function editorView() {
     fields = `<label class="lbl">Weight</label>${seg('level', Object.fromEntries(Object.entries(ARMOR).map(([k, a]) => [k, `${a.label} · DR ${a.dr}`])), it.level)}
       <label class="check"><input type="checkbox" data-ed="worn" ${it.worn ? 'checked' : ''}> Worn</label>`;
   } else if (it.kind === 'spell') {
-    fields = `<label class="lbl">Spell</label><select class="field" data-ed="spell">${SPELL_NAMES.map((n) => `<option${n === it.spell ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+    fields = `<label class="lbl">Spell</label>
+      <select class="field" data-ed="spellPick">${SPELL_NAMES.map((n) => `<option${!it.custom && n === it.spell ? ' selected' : ''}>${esc(n)}</option>`).join('')}
+        <option value="__custom"${it.custom ? ' selected' : ''}>Custom spell…</option></select>
+      ${it.custom
+        ? `<label class="lbl">Spell name</label><input class="field" data-ed="spell" value="${esc(it.spell)}" placeholder="e.g. Speak with Birds">
+           <label class="lbl">What it does</label><textarea class="field" data-ed="spellText" placeholder="Effect, using [dice] and [sum]">${esc(it.spellText)}</textarea>`
+        : `<p class="tile-text">${esc(spellText(it))}</p>`}`;
   } else if (it.kind === 'item') {
     fields = `<label class="lbl">Size</label>${seg('slots', { 1: '1 slot', 2: '2 slots', 3: '3 slots' }, String(it.slots))}
       <label class="lbl">Notes</label><input class="field" data-ed="note" value="${esc(it.note)}" placeholder="e.g. 3 uses">`;
@@ -137,6 +144,17 @@ function editorView() {
         <button class="btn quiet" data-act="ed-cancel">Cancel</button>
         <button class="btn accent" data-act="ed-save">Save</button>
       </div>
+    </div>`;
+}
+
+function infoView() {
+  return `
+    <div class="scrim" data-act="info-close"></div>
+    <div class="sheet-modal" role="dialog" aria-label="Spell">
+      <div class="modal-head"><h3 class="serif">${esc(info.title)}</h3></div>
+      <p class="spell-text">${esc(info.text)}</p>
+      <p class="small muted">[dice] is the number of Magic Dice rolled, [sum] their total. MD that roll 4+ are expended.</p>
+      <div class="modal-actions"><button class="btn primary" data-act="info-close">Close</button></div>
     </div>`;
 }
 
@@ -183,7 +201,7 @@ function creation() {
       <p class="small muted">No starting money, and a debt of 1000 cp.</p></section>
 
     <nav class="bar"><div class="bar-inner"><button class="btn quiet" data-act="reroll">Reroll</button><button class="btn accent" data-act="create"${draft.name.trim() ? '' : ' disabled'}>Create</button></div></nav>
-    ${editor ? editorView() : ''}`;
+    ${editor ? editorView() : ''}${info ? infoView() : ''}`;
 }
 
 function createFromDraft() {
@@ -278,7 +296,7 @@ function sheet(pc) {
     ${editing ? '<section class="section"><button class="btn quiet danger" data-act="delete">Delete character</button></section>' : ''}
     <div class="ornament">· · ·</div>
     <nav class="bar"><div class="bar-inner"><a class="btn" href="#/">Characters</a><button class="btn ${editing ? 'accent' : 'quiet wide'}" data-act="edit">${editing ? 'Done' : 'Edit'}</button></div></nav>
-    ${editor ? editorView() : ''}`;
+    ${editor ? editorView() : ''}${info ? infoView() : ''}`;
 }
 
 // --- routing ---
@@ -304,7 +322,16 @@ function rerender() { const y = scrollY; render(); scrollTo(0, y); }
 app.addEventListener('input', (e) => {
   const t = e.target;
   if (editor && t.dataset.ed) {
-    editor.item[t.dataset.ed] = t.type === 'checkbox' ? t.checked : t.value;
+    const it = editor.item;
+    const before = it.name;
+    if (t.dataset.ed === 'spellPick') {
+      it.custom = t.value === '__custom';
+      it.spell = it.custom ? '' : t.value;
+      it.spellText ??= '';
+    } else {
+      it[t.dataset.ed] = t.type === 'checkbox' ? t.checked : t.value;
+    }
+    if (t.tagName === 'SELECT' && isDefaultName(before)) it.name = defaultName(it);
     if (t.type === 'checkbox' || t.tagName === 'SELECT') rerender();
     return;
   }
@@ -372,6 +399,13 @@ app.addEventListener('click', (e) => {
   const i = Number(b.dataset.i);
   const dlt = Number(b.dataset.d);
 
+  if (act === 'info-close') { info = null; rerender(); return; }
+  if (act === 'spell-info') {
+    const it = (location.hash === '#/new' ? draft.gear : current()?.items || []).find((x) => x.id === b.dataset.id);
+    if (it) info = { title: `Spell: ${it.spell || 'unnamed'}`, text: spellText(it) || 'No effect written yet.' };
+    rerender();
+    return;
+  }
   if (editor && act.startsWith('ed-')) { if (editorAction(act, b)) rerender(); return; }
 
   if (location.hash === '#/new') {
@@ -485,7 +519,7 @@ function endDrag(e) {
 app.addEventListener('pointerup', endDrag);
 app.addEventListener('pointercancel', endDrag);
 
-addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; info = null; render(); scrollTo(0, 0); });
 render();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
