@@ -13,9 +13,9 @@
   --sans: 'Alegreya Sans', system-ui, sans-serif;
   --gutter: 16px;
   --bar: 72px;
-  color-scheme: light dark;  /* the app themes itself: stops Chrome's automatic dark mode */
+  color-scheme: only light;  /* 'only' stops Chrome from darkening the light palette */
 }
-:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="light"] { color-scheme: only light; }
 /* dark ledger palette: follows the system unless the player picks one */
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -24,6 +24,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --parchment: #1E1B17; --ink: #E9DDC6; --ochre: #D49A3C; --muted: #A99B82; --rule: #4A4136; --line: #7D6A4E;
     --white: #1E1B17; --danger: #D9775F; --good: #8DB36F;
   }
@@ -247,3 +248,4 @@ select.field { appearance: none; -webkit-appearance: none; border-radius: 0; }
 .tile-text { font-size: 13px; line-height: 1.35; color: var(--ink); opacity: 0.8; margin-top: 2px; }
 .info { border: 0; background: transparent; color: var(--ochre); font-size: 17px; padding: 0 6px; min-width: 36px; min-height: 32px; vertical-align: middle; }
 .spell-text { font: 18px/1.45 var(--serif); margin: 10px 0; }
+.version { text-align: center; color: var(--muted); font-size: 12px; letter-spacing: 0.1em; padding-top: 8px; }
