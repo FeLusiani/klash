@@ -1,5 +1,5 @@
 // Offline cache: app shell first, fonts as they're fetched.
-const CACHE = 'klash-v1';
+const CACHE = 'klash-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'gen.js', 'rules.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));

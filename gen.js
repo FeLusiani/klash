@@ -5,6 +5,7 @@ import { ABILITY_TABLE, BACKGROUNDS, DAMAGE_TYPES, SPELLS, SPELL_OBJECTS, SKILLS
 const d = (n) => 1 + Math.floor(Math.random() * n);
 const pick = (a) => a[d(a.length) - 1];
 
+// Rolls only what the rules roll. Name, title, personality, answer and gear are the player's choice.
 export function rollCharacter() {
   const log = [];
   const g = d(4);
@@ -16,8 +17,7 @@ export function rollCharacter() {
   log.push({ step: 'Abilities', roll: `d10: ${a}`, result: `STR ${STR}, DEX ${DEX}, INT ${INT}` });
 
   const b = d(6);
-  const bg = BACKGROUNDS[b - 1];
-  log.push({ step: 'Background', roll: `d6: ${b}`, result: bg.name });
+  log.push({ step: 'Background', roll: `d6: ${b}`, result: BACKGROUNDS[b - 1].name });
 
   const s = { slow: [], fast: [], ranged: false, mastery: {}, armor: 0, spells: [], focusSpell: null, traits: [] };
   for (const [ab, n] of [['STR', STR], ['DEX', DEX], ['INT', INT]])
@@ -26,31 +26,18 @@ export function rollCharacter() {
   const v = d(24);
   log.push({ step: 'Virtue / Vice', roll: `d24: ${v}`, result: VIRTUES_VICES[v - 1].join(' / ') });
 
-  const pc = {
-    id: crypto.randomUUID(),
-    created: Date.now(),
-    name: pick(NAMES[gender]),
-    title: 'the ' + pick(bg.titles),
+  const armor = ARMOR[s.armor];
+  return {
     gender,
     background: b - 1,
     abilities: { STR, DEX, INT },
     virtueVice: VIRTUES_VICES[v - 1],
-    personality: '',
-    answer: '',
-    notes: '',
     skills: describeSkills(s),
     hpMax: 4 + (s.traits.includes('Fighting Stance') ? 3 : 0),
-    wounds: 0,
-    mdSpent: 0,
-    cp: 0,
-    debt: 1000,
+    armor: armor ? { name: armor.name, dr: armor.dr } : { name: '', dr: 0 },
+    gear: suggestGear(s, armor),
     log,
   };
-  pc.hp = pc.hpMax;
-  const armor = ARMOR[s.armor];
-  pc.armor = armor ? { name: armor.name, level: armor.level, dr: armor.dr } : null;
-  pc.inventory = buildInventory(s, armor);
-  return pc;
 }
 
 function rollSkill(ab, s, log) {
@@ -157,47 +144,29 @@ function describeSkills(s) {
 
 const gambit = (t) => ({ slashing: 'Impair', piercing: 'Pin', bludgeoning: 'Stun' }[t]);
 
-function buildInventory(s, armor) {
+// Suggested starting gear: weapons and armor matching the skills, then spell objects, then basics.
+function suggestGear(s, armor) {
   const items = [];
   if (s.slow.length) {
     const t = s.mastery.slow || s.slow[0];
-    items.push({ text: `${WEAPONS.slow[t]} (slow, ${t}, ${s.mastery.slow ? '1d10' : '1d8'}, two-handed)`, size: 2, where: 'hands' });
+    items.push({ name: `${WEAPONS.slow[t]} (slow, ${t}, ${s.mastery.slow ? '1d10' : '1d8'}, two-handed)`, slots: 2, section: 'hands' });
   }
   if (s.fast.length) {
     const t = s.mastery.fast || s.fast[0];
-    items.push({ text: `${WEAPONS.fast[t]} (fast, ${t}, ${s.mastery.fast ? '1d8' : '1d6'})`, size: 1, where: 'hands' });
+    items.push({ name: `${WEAPONS.fast[t]} (fast, ${t}, ${s.mastery.fast ? '1d8' : '1d6'})`, slots: 1, section: 'hands' });
   }
-  if (s.ranged) items.push({ text: `Bow (ranged, ${s.mastery.ranged ? '1d10' : '1d8'}, two-handed)`, size: 2, where: 'hands' });
-  if (armor) items.push({ text: `${armor.name} (worn, DR ${armor.dr})`, size: armor.dr, where: 'pack' });
+  if (s.ranged) items.push({ name: `Bow (ranged, ${s.mastery.ranged ? '1d10' : '1d8'}, two-handed)`, slots: 2, section: 'hands' });
+  if (armor) items.push({ name: `${armor.name} (worn, DR ${armor.dr})`, slots: armor.dr, section: 'pack' });
   for (const sp of s.spells) {
     const obj = pick(SPELL_OBJECTS);
-    items.push({ text: `${obj[0].toUpperCase()}${obj.slice(1)} (${sp})`, size: 1, where: 'quick' });
+    items.push({ name: `${obj[0].toUpperCase()}${obj.slice(1)} (${sp})`, slots: 1, section: 'quick' });
   }
-  const fillers = [
-    { text: 'Dagger (fast, slashing, 1d6)', size: 1, where: 'hands' },
-    { text: 'Rations ×3', size: 1, where: 'pack' },
-    { text: 'Torch', size: 1, where: 'pack' },
-  ];
   const hasWeapon = s.slow.length || s.fast.length || s.ranged;
-  for (const f of fillers) {
-    if (items.length >= 3) break;
-    if (f.text.startsWith('Dagger') && hasWeapon) continue;
-    items.push(f);
-  }
-
-  const inv = { hands: [null, null], quick: [null, null], pack: Array(6).fill(null) };
-  const place = (it, where) => {
-    const slots = inv[where];
-    for (let i = 0; i + it.size <= slots.length; i++) {
-      if (slots.slice(i, i + it.size).every((x) => x === null)) {
-        slots[i] = it.text;
-        for (let k = 1; k < it.size; k++) slots[i + k] = '^';
-        return true;
-      }
-    }
-    return false;
-  };
-  for (const it of items)
-    place(it, it.where) || place(it, 'quick') || place(it, 'pack') || place(it, 'hands');
-  return inv;
+  const fillers = [
+    ...(hasWeapon ? [] : [{ name: 'Dagger (fast, slashing, 1d6)', slots: 1, section: 'hands' }]),
+    { name: 'Rations ×3', slots: 1, section: 'pack' },
+    { name: 'Torch', slots: 1, section: 'pack' },
+  ];
+  while (items.length < 3 && fillers.length) items.push(fillers.shift());
+  return items;
 }
