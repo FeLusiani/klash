@@ -1,12 +1,12 @@
 :root {
   /* light ledger palette by default; --parchment is the page, --ink the text */
-  --parchment: #F3E6CF;
-  --ink: #2A241D;
-  --ochre: #C98E33;
-  --muted: #6F6453;
-  --rule: #CFC1A6;
-  --line: #3A3128;
-  --white: #2A241D;      /* text on ochre */
+  --parchment: #F6E4C7;
+  --ink: #231B11;
+  --ochre: #CE913A;
+  --muted: #54483A;
+  --rule: #9C8C72;
+  --line: #2E271D;
+  --white: #231B11;      /* text on ochre */
   --danger: #9A3B2B;
   --good: #4F7A3A;
   --serif: 'Alegreya', Georgia, serif;
@@ -49,14 +49,14 @@ h1, h2, h3, .serif { font-family: var(--serif); font-weight: 500; margin: 0; }
 
 /* masthead */
 .masthead { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 10px; border-bottom: 2px solid var(--line); }
-.masthead h1 { font-size: 30px; letter-spacing: 0.18em; font-weight: 700; }
+.masthead h1 { font-size: 30px; letter-spacing: 0.18em; font-weight: 800; }
 .masthead .sub { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 
 /* section rules, like a printed sheet */
 .section { padding: 18px 0 6px; }
 .section > h2 {
   font-family: var(--sans); font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--muted); padding-bottom: 6px; border-bottom: 1px solid var(--rule); margin-bottom: 10px;
+  color: var(--ink); padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 10px;
 }
 
 /* roster */
@@ -74,23 +74,23 @@ h1, h2, h3, .serif { font-family: var(--serif); font-weight: 500; margin: 0; }
 .name-block { padding: 14px 0 4px; }
 .name-input {
   width: 100%; border: 0; background: transparent; color: var(--ink); padding: 0;
-  font: 500 32px/1.1 var(--serif);
+  font: 700 34px/1.1 var(--serif);
 }
-.title-input { width: 100%; border: 0; background: transparent; color: var(--ochre); padding: 2px 0 0; font: italic 20px var(--serif); }
+.title-input { width: 100%; border: 0; background: transparent; color: var(--ink); padding: 2px 0 0; font: italic 20px var(--serif); }
 .name-input:focus, .title-input:focus, .field:focus { outline: none; box-shadow: inset 0 -1px 0 var(--ochre); }
 .byline { color: var(--muted); font-size: 15px; margin-top: 4px; }
 
 /* abilities */
 .abilities { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .ability { text-align: center; padding: 10px 0 8px; }
-.ability + .ability { border-left: 1px solid var(--rule); }
-.ability .label { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: var(--muted); }
-.ability .value { font: 500 34px/1 var(--serif); margin: 4px 0 2px; }
+.ability + .ability { border-left: 1px solid var(--line); }
+.ability .label { font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: var(--ink); }
+.ability .value { font: 700 36px/1 var(--serif); margin: 4px 0 2px; }
 .ability .def { font-size: 13px; color: var(--muted); }
 
 /* resources */
 .resource { display: flex; align-items: center; justify-content: space-between; min-height: 52px; border-bottom: 1px solid var(--rule); gap: 12px; }
-.resource .label { font-family: var(--serif); font-size: 19px; }
+.resource .label { font: 700 19px var(--serif); }
 .resource .hint { font-size: 13px; color: var(--muted); }
 .stepper { display: flex; align-items: center; gap: 6px; }
 .stepper button {
@@ -98,7 +98,7 @@ h1, h2, h3, .serif { font-family: var(--serif); font-weight: 500; margin: 0; }
   font: 500 22px var(--sans); border-radius: 2px;
 }
 .stepper button:active { background: var(--ink); color: var(--parchment); }
-.stepper .val { min-width: 56px; text-align: center; font: 500 22px var(--serif); }
+.stepper .val { min-width: 56px; text-align: center; font: 700 22px var(--serif); }
 .track { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .box {
   width: 28px; height: 28px; border: 1.5px solid var(--ink); background: transparent; padding: 0; border-radius: 1px;
