@@ -1,6 +1,7 @@
 // Random character generation, following the KLASH character-creation steps.
-import { ABILITY_TABLE, BACKGROUNDS, DAMAGE_TYPES, SPELLS, SPELL_OBJECTS, SKILLS,
+import { ABILITY_TABLE, BACKGROUNDS, DAMAGE_TYPES, SPELLS, SKILLS,
   VIRTUES_VICES, NAMES, WEAPONS, ARMOR } from './rules.js';
+import { SPELL_OBJECTS } from './items.js';
 
 const d = (n) => 1 + Math.floor(Math.random() * n);
 const pick = (a) => a[d(a.length) - 1];
@@ -157,10 +158,7 @@ function suggestGear(s, armor) {
   }
   if (s.ranged) items.push({ id: id(), kind: 'weapon', wtype: 'bow', dtype: 'piercing', mastered: !!s.mastery.ranged, name: 'Bow' });
   if (armor) items.push({ id: id(), kind: 'armor', level: armor.level.toLowerCase(), worn: true, name: armor.name });
-  for (const sp of s.spells) {
-    const obj = pick(SPELL_OBJECTS);
-    items.push({ id: id(), kind: 'spell', spell: sp, name: obj[0].toUpperCase() + obj.slice(1) });
-  }
+  for (const sp of s.spells) items.push({ id: id(), kind: 'spell', spell: sp, name: SPELL_OBJECTS[sp] });
   const hasWeapon = s.slow.length || s.fast.length || s.ranged;
   const fillers = [
     ...(hasWeapon ? [] : [{ id: id(), kind: 'weapon', wtype: 'fast', dtype: 'slashing', mastered: false, name: 'Dagger' }]),

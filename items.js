@@ -16,17 +16,26 @@ const WEAPON_NAMES = {
   fast: { slashing: 'Dagger', piercing: 'Stiletto', bludgeoning: 'Staff' },
   slow: { slashing: 'Axe', piercing: 'Spear', bludgeoning: 'Mace' },
 };
+export const SPELL_OBJECTS = {
+  'Magic Hand': 'Leather glove', 'Fire Blast': 'Charred wand', 'Light': 'Bronze mirror', 'Command': 'Signet ring',
+  'Heal': 'Bone amulet', 'Freeze': 'Vial of snow', 'Grease': 'Clay oil lamp', 'Summon Golem': 'Clay figurine',
+  'Fog': 'Bone flute', 'Magic Shield': 'Bronze disc', 'Adhere': 'Pot of resin', 'Wind Gust': 'Bottled storm',
+  'Silence': 'Owl-skull fetish', 'Levitate': 'Feathered ring', 'Ball of Lightning': 'Copper rod', 'Web': 'Spider in amber',
+  'Invisibility': 'Kohl-pot', 'Control Rope': 'Knotted cord', 'Teleport': 'Cracked compass', 'Wither': 'Blackened iron ring',
+};
 export function defaultName(it) {
+  if (it.kind === 'spell') return it.custom ? '' : SPELL_OBJECTS[it.spell] || '';
   if (it.kind === 'weapon') return it.wtype === 'bow' ? 'Bow' : it.wtype === 'thrown' ? 'Throwing knives' : WEAPON_NAMES[it.wtype][it.dtype];
   if (it.kind === 'armor') return { light: 'Gambeson', medium: 'Chainmail', heavy: 'Plate' }[it.level];
   if (it.kind === 'shield') return 'Shield';
   return '';
 }
 const DEFAULTS = new Set(['Dagger', 'Stiletto', 'Staff', 'Axe', 'Spear', 'Mace', 'Bow', 'Throwing knives', 'Gambeson', 'Chainmail', 'Plate', 'Shield']);
-export const isDefaultName = (name) => !name || DEFAULTS.has(name);
+export const isDefaultName = (name) => !name || DEFAULTS.has(name) || Object.values(SPELL_OBJECTS).includes(name);
 
 export const KINDS = { weapon: 'Weapon', armor: 'Armor', shield: 'Shield', spell: 'Spell object', item: 'Other' };
 export const SPELL_NAMES = SPELLS.map(([n]) => n);
+export const spellText = (it) => (it.custom ? it.spellText : SPELLS.find(([n]) => n === it.spell)?.[1]) || '';
 
 export function slotsOf(it) {
   if (it.kind === 'weapon') return WEAPONS[it.wtype].slots;
@@ -40,7 +49,7 @@ export function newItem(kind = 'item') {
   if (kind === 'weapon') return { ...base, wtype: 'fast', dtype: 'slashing', mastered: false, name: 'Dagger' };
   if (kind === 'armor') return { ...base, level: 'light', worn: true, name: 'Gambeson' };
   if (kind === 'shield') return { ...base, name: 'Shield' };
-  if (kind === 'spell') return { ...base, spell: SPELL_NAMES[0] };
+  if (kind === 'spell') return { ...base, spell: SPELL_NAMES[0], name: SPELL_OBJECTS[SPELL_NAMES[0]] };
   if (kind === 'item') return { ...base, slots: 1, note: '' };
   return base;
 }
@@ -80,7 +89,7 @@ export function describe(it, pc) {
     };
   }
   if (it.kind === 'shield') return { title: it.name || 'Shield', meta: '+1 DR in rounds you don\'t attack · sacrifice to block one hit', warn: '' };
-  if (it.kind === 'spell') return { title: it.name || 'Spell object', meta: `Spell: ${it.spell}`, warn: '' };
+  if (it.kind === 'spell') return { title: it.name || 'Spell object', meta: `Spell: ${it.spell || 'unnamed'}`, text: spellText(it), warn: '' };
   return { title: it.name || 'Item', meta: it.note || '', warn: '' };
 }
 

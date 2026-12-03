@@ -225,3 +225,6 @@ select.field { appearance: none; -webkit-appearance: none; border-radius: 0; }
 .modal-actions .btn.quiet { flex: 0 0 auto; }
 .resource.dead .label, .resource.dead .val { color: #8A3B2E; }
 .stepper .val { min-width: 72px; }
+.tile-text { font-size: 13px; line-height: 1.35; color: var(--ink); opacity: 0.8; margin-top: 2px; }
+.info { border: 0; background: transparent; color: var(--ochre); font-size: 17px; padding: 0 6px; min-width: 36px; min-height: 32px; vertical-align: middle; }
+.spell-text { font: 18px/1.45 var(--serif); margin: 10px 0; }

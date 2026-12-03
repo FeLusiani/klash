@@ -57,12 +57,6 @@ export const SPELLS = [
   ['Wither', '(Touch) Wither a person-sized or smaller object (ice melts, wood rots, fire snuffs out, iron rusts…). Used on a creature, deals [sum] × 2 damage (DEX save to halve).'],
 ];
 
-export const SPELL_OBJECTS = [
-  'a blackened iron ring', 'a clay figurine', 'a bronze hand mirror', 'a bone flute', 'a charred ash wand',
-  'a bone amulet', 'an owl-skull fetish', 'a glass bottle with a storm inside', 'a silver signet ring',
-  'a moth-eaten grimoire', 'a carved antler', 'a rusted bell', 'a knotted cord', 'a painted mask',
-];
-
 export const SKILLS = {
   STR: [
     'Weapon proficiency (slow weapon).',
