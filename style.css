@@ -275,3 +275,10 @@ select.field { appearance: none; -webkit-appearance: none; border-radius: 0; }
 .roll.rolling .roll-n { display: inline-block; animation: tumble 0.14s ease-in-out infinite alternate; color: var(--muted); }
 @keyframes tumble { from { transform: rotate(-8deg) translateY(-2px); } to { transform: rotate(8deg) translateY(2px); } }
 @media (prefers-reduced-motion: reduce) { .roll.rolling .roll-n { animation: none; } }
+
+/* a roll from another phone, in a game on the home network */
+.toast {
+  position: fixed; top: calc(env(safe-area-inset-top) + 10px); left: var(--gutter); right: var(--gutter); z-index: 40;
+  max-width: 448px; margin: 0 auto; padding: 10px 14px; border-radius: 2px; pointer-events: none;
+  background: var(--ink); color: var(--parchment); font: 500 16px var(--sans);
+}
