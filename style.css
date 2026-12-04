@@ -258,13 +258,19 @@ select.field { appearance: none; -webkit-appearance: none; border-radius: 0; }
   background: transparent; color: var(--ochre); font: 700 15px var(--sans); font-variant-numeric: tabular-nums;
 }
 .die:active { background: var(--ochre); color: var(--white); }
-.roll-total { font: 800 64px/1 var(--serif); text-align: center; padding: 12px 0 4px; display: flex; align-items: center; justify-content: center; gap: 14px; }
+.roll-total { font: 800 44px/1 var(--serif); text-align: center; padding: 12px 0 8px; display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+.roll-total .total { font-size: 64px; }
+.roll-total .eq-result { display: inline-flex; align-items: baseline; gap: 10px; transition: opacity 0.25s ease; }
+.roll.rolling .eq-result { opacity: 0; }
+.roll-total .op { color: var(--muted); font-weight: 400; font-size: 30px; }
+.roll:not(.rolling) .roll-n.drop { opacity: 0.35; text-decoration: line-through; text-decoration-thickness: 3px; }
+.roll-verdict { text-align: center; padding-bottom: 8px; }
 .roll-detail { text-align: center; color: var(--muted); font-size: 15px; }
 .roll-mishap { font-size: 15px; text-align: center; padding-top: 8px; }
 .verdict { font: 700 15px var(--sans); letter-spacing: 0.1em; text-transform: uppercase; padding: 6px 10px; border: 1px solid; border-radius: 2px; }
 .verdict.good { color: var(--good); }
 .verdict.bad { color: var(--danger); }
-.roll .roll-detail, .roll .roll-mishap, .roll p, .roll .modal-actions, .roll .verdict { transition: opacity 0.25s ease; }
+.roll .roll-detail, .roll .roll-mishap, .roll p, .roll .modal-actions, .roll .verdict, .roll .roll-n.drop { transition: opacity 0.25s ease; }
 .roll.rolling .roll-detail, .roll.rolling .roll-mishap, .roll.rolling p, .roll.rolling .modal-actions, .roll.rolling .verdict { opacity: 0; pointer-events: none; }
 .roll.rolling .roll-n { display: inline-block; animation: tumble 0.14s ease-in-out infinite alternate; color: var(--muted); }
 @keyframes tumble { from { transform: rotate(-8deg) translateY(-2px); } to { transform: rotate(8deg) translateY(2px); } }
