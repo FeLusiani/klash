@@ -4,7 +4,7 @@ import { SKILL_DEFS, DTYPES, buildSkill } from './skills.js';
 import { SECTIONS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
   slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName, spellText } from './items.js';
 
-const VERSION = 'v21';
+const VERSION = 'v23';
 const KEY = 'klash.characters';
 const THEME_KEY = 'klash.theme';
 const THEMES = ['auto', 'light', 'dark'];
@@ -70,7 +70,8 @@ function migrate(pc) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 const woundLimit = (pc) => 4 + pc.abilities.STR;
-const pickName = (gender) => NAMES[gender][Math.floor(Math.random() * NAMES[gender].length)];
+const NAME_POOL = [...NAMES.male, ...NAMES.female];
+const pickName = () => NAME_POOL[Math.floor(Math.random() * NAME_POOL.length)];
 const stepper = (act, val, extra = '') =>
   `<span class="stepper"><button data-act="${act}" data-d="-1" ${extra} aria-label="Decrease">−</button>${val === null ? '' : `<span class="val num">${val}</span>`}<button data-act="${act}" data-d="1" ${extra} aria-label="Increase">+</button></span>`;
 const ability = (k, v, tap = false) => `<div class="ability${tap ? ' tap' : ''}"${tap ? ` data-act="roll-ab" data-k="${k}"` : ''}><div class="label">${k}</div><div class="value num">${signed(v)}</div><div class="def num">def ${6 + v}</div></div>`;
@@ -345,7 +346,7 @@ function creation() {
   return `
     <a class="back" href="#/">‹ Characters</a>
     <header class="name-block"><h1 class="serif" style="font-size:30px">A new character</h1>
-      <div class="byline">${esc(bg.name)} · ${esc(r.gender)}</div></header>
+      <div class="byline">${esc(bg.name)}</div></header>
 
     <section class="section"><div class="abilities">${ability('STR', STR)}${ability('DEX', DEX)}${ability('INT', INT)}</div></section>
 
@@ -376,7 +377,7 @@ function createFromDraft() {
   const r = draft.roll;
   const pc = {
     id: crypto.randomUUID(), created: Date.now(),
-    name: draft.name.trim(), title: draft.title.trim(), gender: r.gender, background: r.background,
+    name: draft.name.trim(), title: draft.title.trim(), background: r.background,
     abilities: { ...r.abilities }, virtueVice: r.virtueVice,
     personality: draft.personality.trim(), answer: draft.answer.trim(), notes: '',
     skills: r.skills.map((s) => ({ name: s.name, ab: s.ab, text: s.text + (s.focus ? ' Spell focus: only MD that roll 5+ are expended.' : '') })),
@@ -421,7 +422,7 @@ function sheet(pc) {
     <div class="name-block">
       <input class="name-input" data-field="name" value="${esc(pc.name)}" aria-label="Name">
       <input class="title-input" data-field="title" value="${esc(pc.title)}" placeholder="the …" aria-label="Title">
-      <div class="byline">${esc(bg.name)} · ${esc(pc.gender)}</div>
+      <div class="byline">${esc(bg.name)}</div>
     </div>
 
     <section class="section">${abilities}</section>
@@ -623,7 +624,7 @@ app.addEventListener('click', (e) => {
 
   if (location.hash === '#/new') {
     if (act === 'reroll') { draft = newDraft(); render(); scrollTo(0, 0); return; }
-    if (act === 'name-roll') draft.name = pickName(draft.roll.gender);
+    if (act === 'name-roll') draft.name = pickName();
     if (act === 'title-chip') draft.title = b.dataset.v;
     if (act === 'gear-open') editor = { item: structuredClone(draft.gear[i]), isNew: false, target: 'draft' };
     if (act === 'create') {

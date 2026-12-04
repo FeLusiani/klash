@@ -9,9 +9,6 @@ const pick = (a) => a[d(a.length) - 1];
 // Rolls only what the rules roll. Name, title, personality, answer and gear are the player's choice.
 export function rollCharacter() {
   const log = [];
-  const g = d(4);
-  const gender = g <= 2 ? 'male' : 'female';
-  log.push({ step: 'Gender', roll: `d4: ${g}`, result: gender });
 
   const a = d(10);
   const [STR, DEX, INT] = ABILITY_TABLE[a - 1];
@@ -29,7 +26,6 @@ export function rollCharacter() {
 
   const armor = ARMOR[s.armor];
   return {
-    gender,
     background: b - 1,
     abilities: { STR, DEX, INT },
     virtueVice: VIRTUES_VICES[v - 1],
