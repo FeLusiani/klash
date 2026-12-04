@@ -3,10 +3,16 @@ import { rollCharacter } from './gen.js';
 import { SKILL_DEFS, DTYPES, buildSkill } from './skills.js';
 import { SECTIONS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
   slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName, spellText } from './items.js';
+import { session, connect, put, remove, claim, setHome, postRoll, pack, unpack } from './session.js';
 
-const VERSION = 'v25';
+// crypto.randomUUID needs https, and a game on the home network is plain http
+crypto.randomUUID ??= () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
+  (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16));
+
+const VERSION = 'v26';
 const KEY = 'klash.characters';
 const THEME_KEY = 'klash.theme';
+const ADDR_KEY = 'klash.address';
 const THEMES = ['auto', 'light', 'dark'];
 function theme() { try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch { return 'auto'; } }
 function applyTheme() {
@@ -26,9 +32,11 @@ let editor = null;    // open item editor: { item, isNew, target: 'pc' | 'draft'
 let info = null;      // open spell card: { title, text }
 let picker = null;    // open skill picker: { ab, key, dtype, armor, spell, name, text }
 let roll = null;      // open roll card (see rollView)
+let join = null;      // open "Join game" card: { addr, ids }
 
-// --- storage (each browser keeps its own roster) ---
+// --- storage (each browser keeps its own roster; in a game on the home network, the server keeps the party) ---
 function load() {
+  if (session.on) return session.pcs;
   let list;
   try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch { list = []; }
   return list.map(migrate);
@@ -37,10 +45,15 @@ function save(list) {
   try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* private mode: keep going */ }
 }
 function upsert(pc) {
+  if (session.on) { put(pc); return; }
   const list = load();
   const i = list.findIndex((p) => p.id === pc.id);
   if (i >= 0) list[i] = pc; else list.push(pc);
   save(list);
+}
+
+function erase(id) {
+  if (session.on) remove(id); else save(load().filter((p) => p.id !== id));
 }
 
 // Older saves kept inventory per section (v1: slot strings with '^'; v2: {name, slots}).
@@ -85,12 +98,51 @@ function roster() {
       <span><span class="who">${esc(pc.name)}</span><br><span class="what">${esc(pc.title)} · ${esc(BACKGROUNDS[pc.background].name)}</span></span>
       <span class="stats num">STR ${pc.abilities.STR} · DEX ${pc.abilities.DEX} · INT ${pc.abilities.INT}<br>HP ${pc.hp}/${pc.hpMax} · Wounds ${pc.wounds}/${woundLimit(pc)}</span>
     </a></li>`).join('');
+  const feed = session.rolls.slice(-8).reverse().map((r) => ({ step: r.who, roll: r.text, result: r.title }));
+  const side = !session.on ? `<button class="btn quiet" data-act="join-open">Join game</button>`
+    : session.home && list.some((pc) => session.mine.includes(pc.id)) ? `<button class="btn quiet" data-act="go-home">Save to my app</button>` : '';
   return `
     <header class="masthead"><h1>KLASH</h1><button class="theme" data-act="theme" aria-label="Color theme">${{ auto: 'Auto', light: 'Light', dark: 'Dark' }[theme()]}</button></header>
-    ${list.length ? `<ul class="roster">${rows}</ul>` : `<p class="empty">No one has set out yet.</p>`}
+    ${session.on ? `<p class="small muted">A game on the home network: everyone at the table sees and changes the same party.</p>` : ''}
+    ${list.length ? `<ul class="roster">${rows}</ul>` : `<p class="empty">${session.on ? 'No one is at the table yet.' : 'No one has set out yet.'}</p>`}
+    ${feed.length ? `<section class="section"><h2>At the table</h2><table class="log">${logTable(feed)}</table></section>` : ''}
     <div class="ornament">· · ·</div>
     <p class="version">KLASH ${VERSION}</p>
-    <nav class="bar"><div class="bar-inner"><a class="btn primary" href="#/new">New character</a></div></nav>`;
+    <nav class="bar"><div class="bar-inner">${side}<a class="btn primary" href="#/new">New character</a></div></nav>
+    ${join ? joinView() : ''}`;
+}
+
+// --- joining a game on the home network, from the installed app ---
+function joinView() {
+  const list = load();
+  return `
+    <div class="scrim" data-act="join-close"></div>
+    <div class="sheet-modal" role="dialog" aria-label="Join game">
+      <div class="modal-head"><h3 class="serif">Join game</h3></div>
+      <p class="small muted">On the same Wi-Fi as the host: type the address the host's screen shows.</p>
+      <label class="lbl">Address</label>
+      <input class="field" data-join="addr" value="${esc(join.addr)}" placeholder="192.168.1.20:8000" inputmode="url" autocapitalize="off" autocomplete="off">
+      ${list.length ? '<label class="lbl">Who comes along</label>' : ''}
+      ${list.map((pc) => `<label class="check"><input type="checkbox" data-join-id="${pc.id}" ${join.ids.includes(pc.id) ? 'checked' : ''}> ${esc(pc.name)} ${esc(pc.title)}</label>`).join('')}
+      <div class="modal-actions"><button class="btn quiet" data-act="join-close">Cancel</button><button class="btn accent" data-act="join-go"${join.addr.trim() ? '' : ' disabled'}>Join</button></div>
+    </div>`;
+}
+
+// Characters arrive in a link: into a game (#/join/…), or back from one (#/import/…).
+function handoff() {
+  const m = location.hash.match(/^#\/(join|import)\/(.+)$/);
+  if (!m) return;
+  history.replaceState(null, '', '#/');
+  const data = unpack(m[2]);
+  const pcs = (data?.pcs || []).filter((p) => p?.id && p.abilities).map(migrate);
+  if (m[1] === 'join' && session.on) {
+    if (data?.home) setHome(data.home);
+    for (const pc of pcs) {
+      if (!load().some((p) => p.id === pc.id)) upsert(pc); // already at the table: the game's copy is the newer one
+      claim(pc.id);
+    }
+  } else if (m[1] === 'import' && !session.on && pcs.length
+    && confirm(`Save ${pcs.map((p) => p.name).join(', ')} from the game to this app?`)) pcs.forEach(upsert);
 }
 
 // --- item tiles ---
@@ -292,6 +344,18 @@ function equation(r) {
   if (r.dice.length > 1 || r.bonus) out += `<span class="eq-result">${op('=')}<span class="total">${r.total}</span></span>`;
   return out;
 }
+
+// What the rest of the table sees of a roll, e.g. "9/4 + 2 = 11".
+function rollText(r) {
+  if (!r.dice) return String(r.total);
+  let out = r.dice.map((x) => x.v).join(r.keep ? '/' : ' + ');
+  if (r.bonus) out += ` + ${r.bonus}`;
+  if (r.dice.length > 1 || r.bonus) out += ` = ${r.total}`;
+  if (r.type === 'crit') out += r.ok ? ' · standing' : ' · dying';
+  if (r.mishap) out += ' · mishap';
+  return out;
+}
+function share(pc, r) { if (session.on) postRoll(pc.name, r.title, rollText(r)); }
 
 function rollView() {
   const r = roll;
@@ -499,6 +563,7 @@ function current() {
 }
 
 function render() {
+  handoff();
   if (location.hash === '#/new') {
     draft ??= newDraft();
     app.innerHTML = creation();
@@ -514,6 +579,11 @@ function rerender() { const y = scrollY; render(); scrollTo(0, y); }
 // --- typing: update data without redrawing, so focus stays put ---
 app.addEventListener('input', (e) => {
   const t = e.target;
+  if (join) {
+    if (t.dataset.join) { join.addr = t.value; const go = app.querySelector('[data-act="join-go"]'); if (go) go.disabled = !join.addr.trim(); }
+    if (t.dataset.joinId) join.ids = t.checked ? [...join.ids, t.dataset.joinId] : join.ids.filter((x) => x !== t.dataset.joinId);
+    return;
+  }
   if (picker && t.dataset.pk) {
     picker[t.dataset.pk] = t.value;
     if (t.tagName === 'SELECT') rerender();
@@ -607,6 +677,25 @@ app.addEventListener('click', (e) => {
     rerender();
     return;
   }
+  if (act === 'join-open') {
+    let addr = '';
+    try { addr = localStorage.getItem(ADDR_KEY) || ''; } catch { /* asked again next time */ }
+    join = { addr, ids: load().map((p) => p.id) };
+    rerender();
+    return;
+  }
+  if (act === 'join-close') { join = null; rerender(); return; }
+  if (act === 'join-go') {
+    const addr = join.addr.trim().replace(/\/+$/, '');
+    try { localStorage.setItem(ADDR_KEY, addr); } catch { /* asked again next time */ }
+    const pcs = load().filter((p) => join.ids.includes(p.id));
+    location.href = `${/^https?:\/\//.test(addr) ? addr : `http://${addr}`}/#/join/${pack({ home: location.origin + location.pathname, pcs })}`;
+    return;
+  }
+  if (act === 'go-home') {
+    location.href = `${session.home}#/import/${pack({ pcs: load().filter((p) => session.mine.includes(p.id)) })}`;
+    return;
+  }
   if (act.startsWith('roll-') || act === 'cast' || act === 'cast-n') {
     const pc = current();
     if (!pc) return;
@@ -616,7 +705,7 @@ app.addEventListener('click', (e) => {
     else if (act === 'roll-dmg') roll = damageRoll(pc, pc.items.find((x) => x.id === b.dataset.id));
     else if (act === 'cast') roll = { type: 'pick-md', id: b.dataset.id };
     else if (act === 'cast-n') { roll = castRoll(pc, pc.items.find((x) => x.id === roll.id), Number(b.dataset.n)); upsert(pc); }
-    if (roll && roll.type !== 'pick-md' && act !== 'roll-close') roll.fresh = true;
+    if (roll && roll.type !== 'pick-md' && act !== 'roll-close') { roll.fresh = true; share(pc, roll); }
     rerender();
     animateRoll();
     return;
@@ -654,7 +743,7 @@ app.addEventListener('click', (e) => {
     if (act === 'create') {
       if (!draft.name.trim()) return;
       const pc = createFromDraft();
-      upsert(pc); draft = null; location.hash = `#/pc/${pc.id}`;
+      upsert(pc); if (session.on) claim(pc.id); draft = null; location.hash = `#/pc/${pc.id}`;
       return;
     }
     rerender();
@@ -677,7 +766,7 @@ app.addEventListener('click', (e) => {
     case 'wound': {
       const before = pc.wounds;
       pc.wounds = Math.max(0, Math.min(woundLimit(pc) + 1, pc.wounds + dlt));
-      if (pc.wounds > before) { roll = criticalRoll(pc); roll.fresh = true; }
+      if (pc.wounds > before) { roll = criticalRoll(pc); roll.fresh = true; share(pc, roll); }
       break;
     }
     case 'md': pc.mdSpent = pc.mdSpent === i + 1 ? i : i + 1; break;
@@ -689,7 +778,7 @@ app.addEventListener('click', (e) => {
     case 'small-del': if (pc.small[i] && !confirm(`Delete "${pc.small[i]}"?`)) return; pc.small.splice(i, 1); break;
     case 'delete':
       if (!confirm(`Delete ${pc.name} for good?`)) return;
-      save(load().filter((p) => p.id !== pc.id)); editing = false; location.hash = '#/';
+      erase(pc.id); editing = false; location.hash = '#/';
       return;
     default: return;
   }
@@ -762,7 +851,28 @@ function endDrag(e) {
 app.addEventListener('pointerup', endDrag);
 app.addEventListener('pointercancel', endDrag);
 
-addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; info = null; picker = null; roll = null; render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; info = null; picker = null; roll = null; join = null; render(); scrollTo(0, 0); });
+
+// --- a game on the home network: changes from the other phones and the game master ---
+let stale = false; // a change came in while the player was typing or dragging: redraw once they stop
+function refresh() {
+  const el = document.activeElement;
+  if (drag || (app.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.type !== 'checkbox')) { stale = true; return; }
+  stale = false;
+  rerender();
+}
+function toast(r) {
+  document.querySelector('.toast')?.remove();
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = `${r.who}: ${r.title} ${r.text}`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+// wait a moment after the field loses focus, so the tap that took it still lands
+app.addEventListener('focusout', () => setTimeout(() => { if (stale) refresh(); }, 300));
+
+await connect(migrate, (rolls) => { rolls.forEach(toast); refresh(); });
 render();
 
 if ('serviceWorker' in navigator) {

@@ -14,6 +14,18 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000.
 
+## Play together on the home network
+
+On a computer on the same Wi-Fi as the players:
+
+```sh
+python3 server.py
+```
+
+It prints an address. Players open it in a browser, or tap **Join game** in the installed app to bring their characters along. Everyone sees and changes the same party, and each other's rolls; **Save to my app** carries a player's characters back home. The party is kept in `session.json` (`--new` starts an empty one).
+
+The game master changes sheets from the terminal with `gm.py` (`python3 gm.py --help`).
+
 ## Deploy
 
 Every push to `main` publishes the repository to the `gh-pages` branch (see `.github/workflows/deploy.yml`).
