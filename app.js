@@ -4,7 +4,7 @@ import { SKILL_DEFS, DTYPES, buildSkill } from './skills.js';
 import { SECTIONS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
   slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName, spellText } from './items.js';
 
-const VERSION = 'v23';
+const VERSION = 'v25';
 const KEY = 'klash.characters';
 const THEME_KEY = 'klash.theme';
 const THEMES = ['auto', 'light', 'dark'];
@@ -223,8 +223,8 @@ function abilityRoll(pc, k, mode = '') {
   const rolls = mode ? [d(12), d(12)] : [d(12)];
   const kept = mode === 'adv' ? Math.max(...rolls) : mode === 'dis' ? Math.min(...rolls) : rolls[0];
   const bonus = pc.abilities[k];
-  return { type: 'check', k, mode, range: [1 + bonus, 12 + bonus], title: `${k} check${mode ? (mode === 'adv' ? ' · advantage' : ' · disadvantage') : ''}`,
-    total: kept + bonus, detail: `d12 ${rolls.length > 1 ? `[${rolls.join(', ')}] → ${kept}` : `[${kept}]`} ${bonus >= 0 ? '+' : '−'} ${Math.abs(bonus)}`,
+  return { type: 'check', k, mode, title: `${k} check${mode ? (mode === 'adv' ? ' · advantage' : ' · disadvantage') : ''}`,
+    total: kept + bonus, ...terms(12, rolls, bonus, mode === 'adv' ? 'max' : mode === 'dis' ? 'min' : ''),
     note: `Beat the target number (e.g. 7), or an opponent's defense (6 + their ability).` };
 }
 
@@ -236,7 +236,7 @@ function damageRoll(pc, it) {
   if (r >= 8) notes.push('8+: a strong gambit (automatic, or a bigger effect) instead of damage.');
   else if (r >= 4) notes.push('4+: you may give up this damage for a gambit.');
   notes.push('Evade or Push can use a die of any value. In a clash, only the higher die deals damage, and the loser gets no gambit.');
-  return { type: 'damage', range: [1, sides], title: `${describe(it, pc).title} · damage`, total: r, detail: `${die} [${r}]`, note: notes.join(' ') };
+  return { type: 'damage', title: `${describe(it, pc).title} · damage`, total: r, ...terms(sides, [r]), note: notes.join(' ') };
 }
 
 function castRoll(pc, it, n) {
@@ -254,22 +254,43 @@ function castRoll(pc, it, n) {
   const sum = rolls.reduce((a, b) => a + b, 0);
   // thresholds like "At 3 [dice]" stay words; the rest gets the rolled numbers
   const text = spellText(it).replace(/(\d+) \[dice\]/g, '$1 dice').replaceAll('[dice]', String(n)).replaceAll('[sum]', String(sum));
-  return { type: 'cast', range: [n, 6 * n], title: `${it.spell || 'Spell'}`, total: sum, detail: `MD [${rolls.join(', ')}] · [dice] = ${n} · [sum] = ${sum}`,
+  return { type: 'cast', title: `${it.spell || 'Spell'}`, total: sum, ...terms(6, rolls),
     note: `${text}`, extra: `${spent} MD expended${focus ? ' (spell focus: only 5+)' : ''}. ${pc.abilities.INT - pc.mdSpent} of ${pc.abilities.INT} left.`, mishap };
 }
 
 function criticalRoll(pc) {
   const w = pc.wounds;
   const limit = woundLimit(pc);
-  if (w > limit) return { type: 'crit', title: 'Wound', total: '†', detail: `${w} Wounds, more than ${limit}`, note: 'Past the limit: the character dies.' };
+  if (w > limit) return { type: 'crit', title: 'Wound', total: '†', note: `${w} Wounds, more than ${limit}: past the limit, the character dies.` };
   const adv = hasSkill(pc, 'Unyielding');
   const rolls = adv ? [d(12), d(12)] : [d(12)];
   const kept = Math.max(...rolls);
   const total = kept + pc.abilities.STR;
   const ok = total > 6 + w;
-  return { type: 'crit', range: [1 + pc.abilities.STR, 12 + pc.abilities.STR], title: `Critical check${adv ? ' · Unyielding' : ''}`, total, ok,
-    detail: `d12 ${rolls.length > 1 ? `[${rolls.join(', ')}] → ${kept}` : `[${kept}]`} + ${pc.abilities.STR} vs ${6 + w}`,
+  return { type: 'crit', title: `Critical check${adv ? ' · Unyielding' : ''}`, total, ok, target: 6 + w, ...terms(12, rolls, pc.abilities.STR, adv ? 'max' : ''),
     note: ok ? 'Success: still standing.' : 'Failure: dying. You can only crawl weakly, grasping for life, and die within an hour unless stabilized (time and bandages). Outside combat, the check succeeds automatically.' };
+}
+
+// The dice of a roll: with advantage or disadvantage, `keep` picks one die and the other is dropped.
+function terms(sides, rolls, bonus = 0, keep = '') {
+  const kept = keep === 'max' ? Math.max(...rolls) : keep === 'min' ? Math.min(...rolls) : null;
+  let taken = false;
+  const dice = rolls.map((v) => {
+    const drop = kept !== null && !(v === kept && !taken && (taken = true));
+    return { sides, v, drop };
+  });
+  return { dice, bonus, keep };
+}
+
+// The roll as an equation, e.g. 4 + 2 + 1 = 7; the dice tumble, and the result shows once they land.
+function equation(r) {
+  if (!r.dice) return `<span class="roll-n total">${esc(String(r.total))}</span>`;
+  const op = (c) => `<span class="op">${c}</span>`;
+  const dice = r.dice.map((x, i) => `<span class="roll-n${x.drop ? ' drop' : ''}${r.dice.length === 1 && !r.bonus ? ' total' : ''}" data-i="${i}">${x.v}</span>`);
+  let out = dice.join(op(r.keep ? '/' : '+'));
+  if (r.bonus) out += op('+') + `<span class="bonus">${r.bonus}</span>`;
+  if (r.dice.length > 1 || r.bonus) out += `<span class="eq-result">${op('=')}<span class="total">${r.total}</span></span>`;
+  return out;
 }
 
 function rollView() {
@@ -290,16 +311,16 @@ function rollView() {
         <div class="modal-actions"><button class="btn quiet" data-act="roll-close">Cancel</button></div>
       </div>`;
   }
-  const verdict = r.type === 'crit' && r.total !== '†' ? `<span class="verdict ${r.ok ? 'good' : 'bad'}">${r.ok ? 'Standing' : 'Dying'}</span>` : '';
+  const verdict = r.type === 'crit' && r.total !== '†' ? `<div class="roll-verdict"><span class="verdict ${r.ok ? 'good' : 'bad'}">vs ${r.target} · ${r.ok ? 'Standing' : 'Dying'}</span></div>` : '';
   return `
     <div class="scrim" data-act="roll-close"></div>
     <div class="sheet-modal roll${r.fresh ? ' rolling' : ''}" role="dialog" aria-label="Roll">
       <div class="modal-head"><h3 class="serif">${esc(r.title)}</h3></div>
-      <div class="roll-total num"><span class="roll-n">${esc(String(r.total))}</span>${verdict}</div>
-      <div class="roll-detail num">${esc(r.detail)}</div>
+      <div class="roll-total num">${equation(r)}</div>
+      ${verdict}
+      ${r.extra ? `<div class="roll-detail">${esc(r.extra)}</div>` : ''}
       ${r.mishap ? `<p class="tile-warn roll-mishap">${esc(r.mishap)}</p>` : ''}
       ${r.note ? `<p class="${r.type === 'cast' ? 'spell-text' : 'small muted'}">${esc(r.note)}</p>` : ''}
-      ${r.extra ? `<p class="small muted">${esc(r.extra)}</p>` : ''}
       <div class="modal-actions">
         ${r.type === 'check' ? `<button class="btn quiet" data-act="roll-adv">Advantage</button><button class="btn quiet" data-act="roll-dis">Disadvantage</button>` : ''}
         <button class="btn primary" data-act="roll-close">Close</button>
@@ -313,15 +334,18 @@ function animateRoll() {
   const r = roll;
   r.fresh = false;
   const card = app.querySelector('.sheet-modal.roll');
-  const n = card?.querySelector('.roll-n');
-  if (!card || !n || !r.range) { card?.classList.remove('rolling'); return; }
+  if (!card || !r.dice) { card?.classList.remove('rolling'); return; }
+  const spans = r.dice.map((_, i) => card.querySelector(`.roll-n[data-i="${i}"]`));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const [lo, hi] = r.range;
   const end = performance.now() + (reduced ? 250 : 800);
   const tick = () => {
     if (roll !== r) return; // closed or replaced meanwhile
-    if (performance.now() >= end) { n.textContent = String(r.total); card.classList.remove('rolling'); return; }
-    if (!reduced) n.textContent = String(lo + Math.floor(Math.random() * (hi - lo + 1)));
+    if (performance.now() >= end) {
+      r.dice.forEach((x, i) => { spans[i].textContent = String(x.v); });
+      card.classList.remove('rolling');
+      return;
+    }
+    if (!reduced) r.dice.forEach((x, i) => { spans[i].textContent = String(d(x.sides)); });
     setTimeout(tick, 70);
   };
   tick();
