@@ -3,13 +3,13 @@ import { rollCharacter } from './gen.js';
 import { SKILL_DEFS, DTYPES, buildSkill } from './skills.js';
 import { SECTIONS, WEAPONS, DAMAGE, ARMOR, KINDS, SPELL_NAMES,
   slotsOf, newItem, describe, wornDR, fits, findPlace, defaultName, isDefaultName, spellText } from './items.js';
-import { session, connect, put, remove, claim, setHome, postRoll, pack, unpack } from './session.js';
+import { session, connect, put, bench, seat, mine, setPlayer, setHome, postRoll, pack, unpack } from './session.js';
 
 // crypto.randomUUID needs https, and a game on the home network is plain http
 crypto.randomUUID ??= () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
   (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16));
 
-const VERSION = 'v26';
+const VERSION = 'v29';
 const KEY = 'klash.characters';
 const THEME_KEY = 'klash.theme';
 const ADDR_KEY = 'klash.address';
@@ -32,7 +32,8 @@ let editor = null;    // open item editor: { item, isNew, target: 'pc' | 'draft'
 let info = null;      // open spell card: { title, text }
 let picker = null;    // open skill picker: { ab, key, dtype, armor, spell, name, text }
 let roll = null;      // open roll card (see rollView)
-let join = null;      // open "Join game" card: { addr, ids }
+let join = null;      // open "Join game" card, in the installed app: { addr }
+let pick = null;      // open "Who plays" card, in a game: { name, carried, benched, ids }
 
 // --- storage (each browser keeps its own roster; in a game on the home network, the server keeps the party) ---
 function load() {
@@ -50,10 +51,6 @@ function upsert(pc) {
   const i = list.findIndex((p) => p.id === pc.id);
   if (i >= 0) list[i] = pc; else list.push(pc);
   save(list);
-}
-
-function erase(id) {
-  if (session.on) remove(id); else save(load().filter((p) => p.id !== id));
 }
 
 // Older saves kept inventory per section (v1: slot strings with '^'; v2: {name, slots}).
@@ -100,31 +97,58 @@ function roster() {
     </a></li>`).join('');
   const feed = session.rolls.slice(-8).reverse().map((r) => ({ step: r.who, roll: r.text, result: r.title }));
   const side = !session.on ? `<button class="btn quiet" data-act="join-open">Join game</button>`
-    : session.home && list.some((pc) => session.mine.includes(pc.id)) ? `<button class="btn quiet" data-act="go-home">Save to my app</button>` : '';
+    : session.home && list.some(mine) ? `<button class="btn quiet" data-act="go-home">Save to my app</button>` : '';
   return `
     <header class="masthead"><h1>KLASH</h1><button class="theme" data-act="theme" aria-label="Color theme">${{ auto: 'Auto', light: 'Light', dark: 'Dark' }[theme()]}</button></header>
-    ${session.on ? `<p class="small muted">A game on the home network: everyone at the table sees and changes the same party.</p>` : ''}
+    ${session.on ? `<p class="small muted">A game on the home network: everyone at the table sees and changes the same party.${session.player ? ` Playing as ${esc(session.player)}.` : ''} <button class="linkish" data-act="pick-open">Who plays</button></p>` : ''}
     ${list.length ? `<ul class="roster">${rows}</ul>` : `<p class="empty">${session.on ? 'No one is at the table yet.' : 'No one has set out yet.'}</p>`}
     ${feed.length ? `<section class="section"><h2>At the table</h2><table class="log">${logTable(feed)}</table></section>` : ''}
     <div class="ornament">· · ·</div>
     <p class="version">KLASH ${VERSION}</p>
     <nav class="bar"><div class="bar-inner">${side}<a class="btn primary" href="#/new">New character</a></div></nav>
-    ${join ? joinView() : ''}`;
+    ${join ? joinView() : ''}${pick ? pickView() : ''}`;
 }
 
 // --- joining a game on the home network, from the installed app ---
 function joinView() {
-  const list = load();
   return `
     <div class="scrim" data-act="join-close"></div>
     <div class="sheet-modal" role="dialog" aria-label="Join game">
       <div class="modal-head"><h3 class="serif">Join game</h3></div>
       <p class="small muted">On the same Wi-Fi as the host: type the address the host's screen shows.</p>
       <label class="lbl">Address</label>
-      <input class="field" data-join="addr" value="${esc(join.addr)}" placeholder="192.168.1.20:8000" inputmode="url" autocapitalize="off" autocomplete="off">
-      ${list.length ? '<label class="lbl">Who comes along</label>' : ''}
-      ${list.map((pc) => `<label class="check"><input type="checkbox" data-join-id="${pc.id}" ${join.ids.includes(pc.id) ? 'checked' : ''}> ${esc(pc.name)} ${esc(pc.title)}</label>`).join('')}
+      <input class="field" data-join="addr" value="${esc(join.addr)}" placeholder="192.168.1.20 or my-mac.local" inputmode="url" autocapitalize="off" autocomplete="off">
+      <p class="small muted">Your characters come along: in the game you pick who plays.</p>
       <div class="modal-actions"><button class="btn quiet" data-act="join-close">Cancel</button><button class="btn accent" data-act="join-go"${join.addr.trim() ? '' : ' disabled'}>Join</button></div>
+    </div>`;
+}
+
+// --- in a game: who plays on this phone (from the installed app, or already in the game) ---
+function openPick(carried) {
+  pick = { name: session.player, carried, benched: [], ids: [...carried, ...load().filter(mine)].map((p) => p.id) };
+  bench().then((list) => {
+    if (!pick) return;
+    pick.benched = list;
+    pick.ids.push(...list.filter(mine).map((p) => p.id));
+    rerender();
+  });
+}
+function pickView() {
+  const here = [...load(), ...pick.benched];
+  const fresh = pick.carried.filter((pc) => !here.some((p) => p.id === pc.id)); // in the game already: the game's copy is the newer one
+  const row = (pc) => {
+    const note = [pc.owner, pick.benched.includes(pc) ? 'on the bench' : ''].filter(Boolean).join(' · ');
+    return `<label class="check"><input type="checkbox" data-pick-id="${pc.id}" ${pick.ids.includes(pc.id) ? 'checked' : ''}> ${esc(pc.name)} ${esc(pc.title)}${note ? ` <span class="small muted">${esc(note)}</span>` : ''}</label>`;
+  };
+  return `
+    <div class="scrim" data-act="pick-close"></div>
+    <div class="sheet-modal" role="dialog" aria-label="Who plays">
+      <div class="modal-head"><h3 class="serif">Who plays</h3></div>
+      <label class="lbl">Your name</label>
+      <input class="field" data-pick="name" value="${esc(pick.name)}" autocomplete="off">
+      ${fresh.length ? `<label class="lbl">From your app</label>${fresh.map(row).join('')}` : ''}
+      ${here.length ? `<label class="lbl">In the game</label>${here.map(row).join('')}` : ''}
+      <div class="modal-actions"><button class="btn quiet" data-act="pick-close">Cancel</button><button class="btn accent" data-act="pick-go"${pick.name.trim() ? '' : ' disabled'}>Play</button></div>
     </div>`;
 }
 
@@ -137,10 +161,7 @@ function handoff() {
   const pcs = (data?.pcs || []).filter((p) => p?.id && p.abilities).map(migrate);
   if (m[1] === 'join' && session.on) {
     if (data?.home) setHome(data.home);
-    for (const pc of pcs) {
-      if (!load().some((p) => p.id === pc.id)) upsert(pc); // already at the table: the game's copy is the newer one
-      claim(pc.id);
-    }
+    openPick(pcs);
   } else if (m[1] === 'import' && !session.on && pcs.length
     && confirm(`Save ${pcs.map((p) => p.name).join(', ')} from the game to this app?`)) pcs.forEach(upsert);
 }
@@ -550,7 +571,7 @@ function sheet(pc) {
       <textarea class="field" data-field="notes" placeholder="Notes…">${esc(pc.notes)}</textarea></section>
 
     ${pc.log?.length ? `<section class="section"><h2>How they were rolled</h2><table class="log">${logTable(pc.log)}</table></section>` : ''}
-    ${editing ? '<section class="section"><button class="btn quiet danger" data-act="delete">Delete character</button></section>' : ''}
+    ${editing && !session.on ? '<section class="section"><button class="btn quiet danger" data-act="delete">Delete character</button></section>' : ''}
     <div class="ornament">· · ·</div>
     <nav class="bar"><div class="bar-inner"><a class="btn" href="#/">Characters</a><button class="btn ${editing ? 'accent' : 'quiet wide'}" data-act="edit">${editing ? 'Done' : 'Edit'}</button></div></nav>
     ${editor ? editorView() : ''}${info ? infoView() : ''}${picker ? pickerView() : ''}${roll ? rollView() : ''}`;
@@ -581,7 +602,11 @@ app.addEventListener('input', (e) => {
   const t = e.target;
   if (join) {
     if (t.dataset.join) { join.addr = t.value; const go = app.querySelector('[data-act="join-go"]'); if (go) go.disabled = !join.addr.trim(); }
-    if (t.dataset.joinId) join.ids = t.checked ? [...join.ids, t.dataset.joinId] : join.ids.filter((x) => x !== t.dataset.joinId);
+    return;
+  }
+  if (pick) {
+    if (t.dataset.pick) { pick.name = t.value; const go = app.querySelector('[data-act="pick-go"]'); if (go) go.disabled = !pick.name.trim(); }
+    if (t.dataset.pickId) pick.ids = t.checked ? [...pick.ids, t.dataset.pickId] : pick.ids.filter((x) => x !== t.dataset.pickId);
     return;
   }
   if (picker && t.dataset.pk) {
@@ -680,7 +705,7 @@ app.addEventListener('click', (e) => {
   if (act === 'join-open') {
     let addr = '';
     try { addr = localStorage.getItem(ADDR_KEY) || ''; } catch { /* asked again next time */ }
-    join = { addr, ids: load().map((p) => p.id) };
+    join = { addr };
     rerender();
     return;
   }
@@ -688,12 +713,32 @@ app.addEventListener('click', (e) => {
   if (act === 'join-go') {
     const addr = join.addr.trim().replace(/\/+$/, '');
     try { localStorage.setItem(ADDR_KEY, addr); } catch { /* asked again next time */ }
-    const pcs = load().filter((p) => join.ids.includes(p.id));
-    location.href = `${/^https?:\/\//.test(addr) ? addr : `http://${addr}`}/#/join/${pack({ home: location.origin + location.pathname, pcs })}`;
+    const pcs = load();
+    let url;
+    try { url = new URL(/^https?:\/\//.test(addr) ? addr : `http://${addr}`); } catch { return; }
+    if (!url.port) url.port = '8000'; // server.py's default
+    location.href = `${url.origin}/#/join/${pack({ home: location.origin + location.pathname, pcs })}`;
     return;
   }
   if (act === 'go-home') {
-    location.href = `${session.home}#/import/${pack({ pcs: load().filter((p) => session.mine.includes(p.id)) })}`;
+    bench().then((benched) => { location.href = `${session.home}#/import/${pack({ pcs: [...load(), ...benched].filter(mine) })}`; });
+    return;
+  }
+  if (act === 'pick-open') { openPick([]); rerender(); return; }
+  if (act === 'pick-close') { pick = null; rerender(); return; }
+  if (act === 'pick-go') {
+    const name = pick.name.trim();
+    if (!name) return;
+    setPlayer(name);
+    const known = new Set([...load(), ...pick.benched].map((p) => p.id));
+    for (const pc of [...load()]) { // at the table: take up the picked ones, let go of the rest
+      const on = pick.ids.includes(pc.id);
+      if (on !== (pc.owner === name)) { pc.owner = on ? name : ''; upsert(pc); }
+    }
+    for (const pc of pick.benched.filter((p) => pick.ids.includes(p.id))) { seat(pc.id); pc.owner = name; upsert(pc); }
+    for (const pc of pick.carried.filter((p) => pick.ids.includes(p.id) && !known.has(p.id))) { pc.owner = name; upsert(pc); }
+    pick = null;
+    rerender();
     return;
   }
   if (act.startsWith('roll-') || act === 'cast' || act === 'cast-n') {
@@ -743,7 +788,8 @@ app.addEventListener('click', (e) => {
     if (act === 'create') {
       if (!draft.name.trim()) return;
       const pc = createFromDraft();
-      upsert(pc); if (session.on) claim(pc.id); draft = null; location.hash = `#/pc/${pc.id}`;
+      if (session.on) pc.owner = session.player;
+      upsert(pc); draft = null; location.hash = `#/pc/${pc.id}`;
       return;
     }
     rerender();
@@ -778,7 +824,7 @@ app.addEventListener('click', (e) => {
     case 'small-del': if (pc.small[i] && !confirm(`Delete "${pc.small[i]}"?`)) return; pc.small.splice(i, 1); break;
     case 'delete':
       if (!confirm(`Delete ${pc.name} for good?`)) return;
-      erase(pc.id); editing = false; location.hash = '#/';
+      save(load().filter((p) => p.id !== pc.id)); editing = false; location.hash = '#/';
       return;
     default: return;
   }
@@ -851,7 +897,7 @@ function endDrag(e) {
 app.addEventListener('pointerup', endDrag);
 app.addEventListener('pointercancel', endDrag);
 
-addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; info = null; picker = null; roll = null; join = null; render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (location.hash !== '#/new') draft = null; editing = false; editor = null; info = null; picker = null; roll = null; join = null; pick = null; render(); scrollTo(0, 0); });
 
 // --- a game on the home network: changes from the other phones and the game master ---
 let stale = false; // a change came in while the player was typing or dragging: redraw once they stop
@@ -861,18 +907,19 @@ function refresh() {
   stale = false;
   rerender();
 }
-function toast(r) {
+function toast(text) {
   document.querySelector('.toast')?.remove();
   const el = document.createElement('div');
   el.className = 'toast';
-  el.textContent = `${r.who}: ${r.title} ${r.text}`;
+  el.textContent = text;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 4000);
 }
 // wait a moment after the field loses focus, so the tap that took it still lands
 app.addEventListener('focusout', () => setTimeout(() => { if (stale) refresh(); }, 300));
 
-await connect(migrate, (rolls) => { rolls.forEach(toast); refresh(); });
+await connect(migrate, (rolls) => { rolls.forEach((r) => toast(`${r.who}: ${r.title} ${r.text}`)); refresh(); });
+if (session.on && !session.player && !location.hash.startsWith('#/join/')) openPick([]);
 render();
 
 if ('serviceWorker' in navigator) {

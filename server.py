@@ -4,7 +4,8 @@
     python3 server.py [--port 8000] [--new]
 
 Players open the printed address (or "Join game" in the installed app). The party lives in
-session.json; --new starts from an empty one. The game master uses gm.py.
+session.json; --new starts from an empty one. The game master can send characters to the
+bench (bench.json, kept across games) with gm.py; players can bring their own back.
 """
 import argparse
 import json
@@ -17,9 +18,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 STORE = ROOT / 'session.json'
+BENCH = ROOT / 'bench.json'
 ROLLS_KEPT = 30
 
-state = {'pcs': {}, 'rolls': []}
+state = {'pcs': {}, 'rolls': []}  # what every phone sees: the party at the table
+bench = {}  # characters off the table, kept for later
 changed = threading.Condition()
 version = 0
 
@@ -29,6 +32,7 @@ def commit():
     global version
     version += 1
     STORE.write_text(json.dumps(state))
+    BENCH.write_text(json.dumps(bench))
     changed.notify_all()
 
 
@@ -74,17 +78,20 @@ class Handler(SimpleHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         if n > 1_000_000:
             raise ValueError('too large')
-        return json.loads(self.rfile.read(n))
+        return json.loads(self.rfile.read(n)) if n else None
 
     def do_GET(self):
         path = self.path.split('?')[0]
         if path == '/api/state':
             with changed:
                 return self.reply(200, state)
+        if path == '/api/bench':
+            with changed:
+                return self.reply(200, bench)
         if path == '/api/events':
             return self.events()
         # the app only: no dotfiles, no session store
-        if any(part.startswith('.') for part in path.split('/')) or path == '/session.json':
+        if any(part.startswith('.') for part in path.split('/')) or path in ('/session.json', '/bench.json'):
             return self.reply(404, {'error': 'not found'})
         super().do_GET()
 
@@ -118,30 +125,33 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         self.write('POST')
 
-    def do_DELETE(self):
-        self.write('DELETE')
-
     def write(self, method):
         parts = self.path.split('?')[0].strip('/').split('/')
         try:
-            data = self.body() if method != 'DELETE' else None
+            data = self.body()
             with changed:
                 if parts == ['api', 'roll'] and method == 'POST':
                     roll = {'id': str(data['id']), 't': int(time.time() * 1000), 'who': str(data['who']),
                             'title': str(data.get('title', '')), 'text': str(data.get('text', ''))}
                     state['rolls'] = (state['rolls'] + [roll])[-ROLLS_KEPT:]
+                elif parts[:2] in (['api', 'seat'], ['api', 'unseat']) and len(parts) == 3 and method == 'POST':
+                    pid = parts[2]
+                    if parts[1] == 'seat':
+                        state['pcs'][pid] = bench.pop(pid)
+                    else:
+                        bench[pid] = state['pcs'].pop(pid)
                 elif parts[:2] == ['api', 'pc'] and len(parts) == 3:
                     pid = parts[2]
                     if method == 'PUT':
                         if not isinstance(data, dict) or data.get('id') != pid:
                             raise ValueError('id mismatch')
+                        if pid in bench:
+                            raise ValueError('on the bench: seat it first')
                         state['pcs'][pid] = data
                     elif method == 'PATCH':
                         pc = json.loads(json.dumps(state['pcs'][pid]))  # all the changes or none
                         apply(pc, data)
                         state['pcs'][pid] = pc
-                    elif method == 'DELETE':
-                        state['pcs'].pop(pid, None)
                     else:
                         return self.reply(405, {'error': 'method'})
                 else:
@@ -170,10 +180,12 @@ def main():
     args = ap.parse_args()
     if STORE.exists() and not args.new:
         state.update(json.loads(STORE.read_text()))
+    if BENCH.exists():
+        bench.update(json.loads(BENCH.read_text()))
     server = ThreadingHTTPServer(('0.0.0.0', args.port), partial(Handler, directory=str(ROOT)))
     server.daemon_threads = True
     host = socket.gethostname()
-    print(f'KLASH game on the home network ({len(state["pcs"])} characters). Players open:')
+    print(f'KLASH game on the home network ({len(state["pcs"])} at the table, {len(bench)} on the bench). Players open:')
     print(f'  http://{lan_ip()}:{args.port}')
     if host.endswith('.local'):
         print(f'  http://{host}:{args.port}')
