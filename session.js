@@ -1,13 +1,13 @@
 // A game on the home network: when the app is served by server.py, the party lives on the
 // server and every phone sees the same sheets. Otherwise (the public app) nothing here runs.
-const MINE_KEY = 'klash.mine';
+const PLAYER_KEY = 'klash.player';
 const HOME_KEY = 'klash.home';
 
 export const session = {
   on: false,
   pcs: [],      // the whole party, shared
   rolls: [],    // the table feed: [{ id, t, who, title, text }]
-  mine: [],     // ids of the characters this phone brought or made
+  player: '',   // who plays on this phone; characters carry their player as `owner`
   home: '',     // the installed app's address, to carry characters back
 };
 
@@ -42,15 +42,13 @@ export function put(pc) {
   if (i >= 0) session.pcs[i] = pc; else session.pcs.push(pc);
   send('PUT', `api/pc/${pc.id}`, pc, pc.id);
 }
-export function remove(id) {
-  session.pcs = session.pcs.filter((p) => p.id !== id);
-  session.mine = session.mine.filter((x) => x !== id);
-  write(MINE_KEY, session.mine);
-  send('DELETE', `api/pc/${id}`, null, id);
+// Characters the game master sent off the table. Seating one brings it back.
+export async function bench() {
+  try { const res = await fetch('api/bench'); return res.ok ? Object.values(await res.json()) : []; } catch { return []; }
 }
-export function claim(id) {
-  if (!session.mine.includes(id)) { session.mine.push(id); write(MINE_KEY, session.mine); }
-}
+export function seat(id) { send('POST', `api/seat/${id}`, null, null); }
+export const mine = (pc) => !!session.player && pc.owner === session.player;
+export function setPlayer(name) { session.player = name; write(PLAYER_KEY, name); }
 export function setHome(url) { session.home = url; write(HOME_KEY, url); }
 
 const sent = new Set();
@@ -80,7 +78,7 @@ export async function connect(prepare, onChange) {
     const res = await fetch('api/state', { signal: AbortSignal.timeout(2000) });
     if (!res.ok) return false;
     session.on = true;
-    session.mine = read(MINE_KEY, []);
+    session.player = read(PLAYER_KEY, '');
     session.home = read(HOME_KEY, '');
     take(await res.json(), prepare);
   } catch { return false; }

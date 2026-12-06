@@ -2,6 +2,9 @@
 """Game master's hand on a running KLASH game (server.py). Changes show on every phone at once.
 
     gm.py                               the party at a glance
+    gm.py bench                         who waits off the table
+    gm.py seat <pc>                     bring someone from the bench to the table
+    gm.py unseat <pc>                   send someone from the table to the bench
     gm.py show <pc>                     one full sheet, as JSON
     gm.py set <pc> hp-=3 wounds+=1      change fields: = += -= (dotted paths: abilities.STR=2)
     gm.py set <pc> 'small+=Silver ring' lists take += and -=
@@ -12,6 +15,7 @@
     gm.py rolls                         the table feed
 
 <pc> is the start of a name, any case. The game is at $KLASH_URL (default http://localhost:8000).
+The bench outlives the game: characters there can be seated again in any later game.
 """
 import json
 import os
@@ -71,6 +75,7 @@ def find_place(items, n, order=('pack', 'quick', 'hands')):
 def line(p):
     a = p['abilities']
     title = f' [{p["title"]}]' if p.get('title') else ''
+    title += f' ({p["owner"]})' if p.get('owner') else ''
     md = f' · MD {a["INT"] - p["mdSpent"]}/{a["INT"]}' if a['INT'] else ''
     return (f'{p["name"]}{title}: STR {a["STR"]} DEX {a["DEX"]} INT {a["INT"]} · HP {p["hp"]}/{p["hpMax"]}'
             f' · Wounds {p["wounds"]}/{4 + a["STR"]}{md} · {p["cp"]} cp')
@@ -85,6 +90,12 @@ def main():
     pcs = state['pcs']
     if cmd == 'list':
         print('\n'.join(line(p) for p in pcs.values()) or 'No one at the table yet.')
+    elif cmd == 'bench':
+        print('\n'.join(line(p) for p in call('GET', 'bench').values()) or 'The bench is empty.')
+    elif cmd in ('seat', 'unseat'):
+        pc = find(call('GET', 'bench') if cmd == 'seat' else pcs, args[1])
+        call('POST', f'{cmd}/{pc["id"]}')
+        print(f'{pc["name"]} {"joins the table" if cmd == "seat" else "goes to the bench"}.')
     elif cmd == 'rolls':
         for r in state['rolls']:
             print(f'{time.strftime("%H:%M", time.localtime(r["t"] / 1000))} {r["who"]}: {r["title"]} {r["text"]}'.rstrip())
