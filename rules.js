@@ -40,7 +40,7 @@ export const SPELLS = [
   ["Light", "Create light for [sum] hours or blind [dice] Nearby creatures for [dice] rounds (INT save → impaired instead). At 3 [dice], the light has the properties of sunlight."],
   ["Command", "[dice] creatures must follow a one word command for [dice] rounds (INT save)"],
   ["Heal", "(touch) heal [sum] hp, or [dice] Wounds."],
-  ["Freeze", "Everything Nearby freezes with a thin veil of ice. Creatures are stuck for [dice] rounds (STR save after each round). The ground stays slippery for anyone but you (DEX check to move or fall) for [sum]/2 rounds."],
+  ["Freeze", "Everything in a Nearby area freezes with a thin veil of ice. Creatures are stuck for [dice] rounds (STR save after each round). The ground stays slippery for anyone but you (DEX check to move or fall) for [sum]/2 rounds."],
   ["Grease", "Everything in a Nearby area gets covered in a thin veil of grease, which lasts [sum] rounds. The grease causes to slip (DEX check to move or fall) and is flammable. Each round of burning consumes 2 rounds of duration and deals 1d4 fire damage."],
   ["Summon Golem", "Create a golem of mud with [sum] hp. It has no fingers, moves slowly, and attacks with its arms dealing [dice] x 1d4 damage."],
   ["Fog", "A Nearby area fills with fog through which only you and creatures you touch can see. The fog causes melee attacks to be impaired, and ranged attacks to miss."],
