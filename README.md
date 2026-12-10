@@ -35,7 +35,7 @@ brew install cloudflared   # once
 python3 server.py --public
 ```
 
-It also prints a public `https://…trycloudflare.com` link, new every time, that works from anywhere. A public game always has a password (a random one unless you give `--password`); the printed links carry it, so share the whole link. Over this link, changes reach the phones within a couple of seconds rather than at once.
+It also prints a public `https://…trycloudflare.com` link, new every time, that works from anywhere. A public game always has a password (a random one unless you give `--password`); the printed links carry it, so share the whole link. Over this link, changes reach the phones within a second rather than at once.
 
 ## Deploy
 
