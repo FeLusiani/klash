@@ -95,11 +95,11 @@ export async function connect(prepare, onChange) {
     first = false;
   };
   es.onmessage = (e) => update(JSON.parse(e.data));
-  // A public quick tunnel holds the live stream back: if it says nothing, ask every few seconds instead.
+  // A public quick tunnel holds the live stream back: if it says nothing, ask every second instead.
   setTimeout(() => {
     if (!first) return;
     es.close();
-    setInterval(() => fetch('api/state').then((res) => res.ok && res.json()).then((s) => s && update(s)).catch(() => {}), 2000);
+    setInterval(() => fetch('api/state').then((res) => res.ok && res.json()).then((s) => s && update(s)).catch(() => {}), 1000);
   }, 5000);
   return true;
 }
