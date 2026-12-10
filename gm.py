@@ -81,7 +81,7 @@ def line(p):
     title += f' ({p["owner"]})' if p.get('owner') else ''
     md = f' · MD {a["INT"] - p["mdSpent"]}/{a["INT"]}' if a['INT'] else ''
     return (f'{p["name"]}{title}: STR {a["STR"]} DEX {a["DEX"]} INT {a["INT"]} · HP {p["hp"]}/{p["hpMax"]}'
-            f' · Wounds {p["wounds"]}/{4 + a["STR"]}{md} · {p["cp"]} cp')
+            f' · Wounds {p["wounds"]}/{3 + a["STR"]}{md} · {p["cp"]} cp')
 
 
 def main():
