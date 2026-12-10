@@ -1,30 +1,42 @@
 #!/usr/bin/env python3
 """Host a KLASH game on the home network: serves the app and keeps the shared party.
 
-    python3 server.py [--port 8000] [--new]
+    python3 server.py [--port 8000] [--new] [--password WORD] [--public]
 
 Players open the printed address (or "Join game" in the installed app). The party lives in
 session.json; --new starts from an empty one. The game master can send characters to the
 bench (bench.json, kept across games) with gm.py; players can bring their own back.
+
+--public opens the game to the internet through a Cloudflare quick tunnel (needs cloudflared)
+and always sets a password: the printed links carry it, anyone else is asked for it.
 """
 import argparse
 import json
+import re
+import secrets
+import shutil
+import signal
 import socket
+import subprocess
 import threading
 import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote
 
 ROOT = Path(__file__).resolve().parent
 STORE = ROOT / 'session.json'
 BENCH = ROOT / 'bench.json'
+KEY_FILE = ROOT / '.password'  # for gm.py; dotfiles are never served
+COOKIE = 'klash_key'
 ROLLS_KEPT = 30
 
 state = {'pcs': {}, 'rolls': []}  # what every phone sees: the party at the table
 bench = {}  # characters off the table, kept for later
 changed = threading.Condition()
 version = 0
+password = ''  # empty: anyone who reaches the server plays
 
 
 def commit():
@@ -64,7 +76,24 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-cache')
+        if password and self.knows():  # a link with ?key= is remembered in a cookie
+            self.send_header('Set-Cookie', f'{COOKIE}={quote(password)}; Path=/; Max-Age=2592000; SameSite=Lax')
         super().end_headers()
+
+    def knows(self):
+        """Whether the request carries the password: in ?key=, the X-Klash-Key header, or the cookie."""
+        given = parse_qs(self.path.partition('?')[2]).get('key', [])
+        given.append(self.headers.get('X-Klash-Key', ''))
+        m = re.search(rf'(?:^|;\s*){COOKIE}=([^;]*)', self.headers.get('Cookie', ''))
+        given.append(unquote(m[1]) if m else '')
+        return any(secrets.compare_digest(g.encode(), password.encode()) for g in given)
+
+    def allowed(self):
+        """The app itself is public; the game behind /api/ needs the password, if there is one."""
+        if not password or not self.path.startswith('/api/') or self.knows():
+            return True
+        self.reply(401, {'error': 'password'})
+        return False
 
     def reply(self, code, body=None):
         data = json.dumps(body).encode() if body is not None else b''
@@ -81,6 +110,8 @@ class Handler(SimpleHTTPRequestHandler):
         return json.loads(self.rfile.read(n)) if n else None
 
     def do_GET(self):
+        if not self.allowed():
+            return
         path = self.path.split('?')[0]
         if path == '/api/state':
             with changed:
@@ -126,6 +157,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.write('POST')
 
     def write(self, method):
+        if not self.allowed():
+            return
         parts = self.path.split('?')[0].strip('/').split('/')
         try:
             data = self.body()
@@ -173,27 +206,62 @@ def lan_ip():
         s.close()
 
 
+def tunnel(port):
+    """Start a Cloudflare quick tunnel to this server; return the process and its public address."""
+    proc = subprocess.Popen(['cloudflared', 'tunnel', '--no-autoupdate', '--url', f'http://localhost:{port}'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    for line in proc.stderr:  # cloudflared logs the address on stderr
+        m = re.search(r'https://[a-z0-9-]+\.trycloudflare\.com', line)
+        if m:
+            threading.Thread(target=lambda: [None for _ in proc.stderr], daemon=True).start()  # keep draining
+            return proc, m[0]
+    raise SystemExit('cloudflared stopped before giving an address.')
+
+
 def main():
+    global password
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--new', action='store_true', help='start from an empty party')
+    ap.add_argument('--password', default='', help='players must give it to join (links carry it)')
+    ap.add_argument('--public', action='store_true', help='open the game to the internet (cloudflared)')
     args = ap.parse_args()
+    if args.public and not shutil.which('cloudflared'):
+        raise SystemExit('--public needs cloudflared: brew install cloudflared')
+    password = args.password or (secrets.token_urlsafe(6) if args.public else '')
+    if password:
+        KEY_FILE.write_text(password)
+    else:
+        KEY_FILE.unlink(missing_ok=True)
     if STORE.exists() and not args.new:
         state.update(json.loads(STORE.read_text()))
     if BENCH.exists():
         bench.update(json.loads(BENCH.read_text()))
     server = ThreadingHTTPServer(('0.0.0.0', args.port), partial(Handler, directory=str(ROOT)))
     server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    key = f'/?key={quote(password)}' if password else ''
     host = socket.gethostname()
-    print(f'KLASH game on the home network ({len(state["pcs"])} at the table, {len(bench)} on the bench). Players open:')
-    print(f'  http://{lan_ip()}:{args.port}')
+    print(f'KLASH game ({len(state["pcs"])} at the table, {len(bench)} on the bench). Players open:')
+    print(f'  http://{lan_ip()}:{args.port}{key}')
     if host.endswith('.local'):
-        print(f'  http://{host}:{args.port}')
+        print(f'  http://{host}:{args.port}{key}')
+    proc = None
+    signal.signal(signal.SIGTERM, lambda *_: exit())  # a kill closes the tunnel too
+    if args.public:
+        print('Opening a public tunnel…', flush=True)
+        proc, public = tunnel(args.port)
+        print(f'  {public}{key}   (from anywhere)')
+    if password:
+        print(f'Password: {password}')
     print('Ctrl+C to stop.', flush=True)
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
+        threading.Event().wait()
+    except (KeyboardInterrupt, SystemExit):
         pass
+    finally:
+        if proc:
+            proc.terminate()
 
 
 if __name__ == '__main__':

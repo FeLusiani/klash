@@ -9,7 +9,7 @@ import { session, connect, put, bench, seat, mine, setPlayer, setHome, postRoll,
 crypto.randomUUID ??= () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
   (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16));
 
-const VERSION = 'v30';
+const VERSION = 'v31';
 const KEY = 'klash.characters';
 const THEME_KEY = 'klash.theme';
 const ADDR_KEY = 'klash.address';
@@ -100,7 +100,7 @@ function roster() {
     : session.home && list.some(mine) ? `<button class="btn quiet" data-act="go-home">Save to my app</button>` : '';
   return `
     <header class="masthead"><h1>KLASH</h1><button class="theme" data-act="theme" aria-label="Color theme">${{ auto: 'Auto', light: 'Light', dark: 'Dark' }[theme()]}</button></header>
-    ${session.on ? `<p class="small muted">A game on the home network: everyone at the table sees and changes the same party.${session.player ? ` Playing as ${esc(session.player)}.` : ''} <button class="linkish" data-act="pick-open">Who plays</button></p>` : ''}
+    ${session.on ? `<p class="small muted">A shared game: everyone at the table sees and changes the same party.${session.player ? ` Playing as ${esc(session.player)}.` : ''} <button class="linkish" data-act="pick-open">Who plays</button></p>` : ''}
     ${list.length ? `<ul class="roster">${rows}</ul>` : `<p class="empty">${session.on ? 'No one is at the table yet.' : 'No one has set out yet.'}</p>`}
     ${feed.length ? `<section class="section"><h2>At the table</h2><table class="log">${logTable(feed)}</table></section>` : ''}
     <div class="ornament">· · ·</div>
@@ -109,13 +109,13 @@ function roster() {
     ${join ? joinView() : ''}${pick ? pickView() : ''}`;
 }
 
-// --- joining a game on the home network, from the installed app ---
+// --- joining a game, from the installed app ---
 function joinView() {
   return `
     <div class="scrim" data-act="join-close"></div>
     <div class="sheet-modal" role="dialog" aria-label="Join game">
       <div class="modal-head"><h3 class="serif">Join game</h3></div>
-      <p class="small muted">On the same Wi-Fi as the host: type the address the host's screen shows.</p>
+      <p class="small muted">Type or paste the address the host gives you.</p>
       <label class="lbl">Address</label>
       <input class="field" data-join="addr" value="${esc(join.addr)}" placeholder="192.168.1.20 or my-mac.local" inputmode="url" autocapitalize="off" autocomplete="off">
       <p class="small muted">Your characters come along: in the game you pick who plays.</p>
@@ -716,8 +716,8 @@ app.addEventListener('click', (e) => {
     const pcs = load();
     let url;
     try { url = new URL(/^https?:\/\//.test(addr) ? addr : `http://${addr}`); } catch { return; }
-    if (!url.port) url.port = '8000'; // server.py's default
-    location.href = `${url.origin}/#/join/${pack({ home: location.origin + location.pathname, pcs })}`;
+    if (!url.port && url.protocol === 'http:') url.port = '8000'; // server.py's default (a public link has none)
+    location.href = `${url.origin}/${url.search}#/join/${pack({ home: location.origin + location.pathname, pcs })}`;
     return;
   }
   if (act === 'go-home') {

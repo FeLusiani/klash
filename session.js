@@ -1,5 +1,5 @@
-// A game on the home network: when the app is served by server.py, the party lives on the
-// server and every phone sees the same sheets. Otherwise (the public app) nothing here runs.
+// A shared game: when the app is served by server.py, the party lives on the server and
+// every phone sees the same sheets. Otherwise (the public app) nothing here runs.
 const PLAYER_KEY = 'klash.player';
 const HOME_KEY = 'klash.home';
 
@@ -73,9 +73,14 @@ function take(state, prepare) {
 
 // Resolves to true when a game is being served here. `onChange(freshRolls)` fires on every change after that.
 export async function connect(prepare, onChange) {
-  if (location.protocol !== 'http:') return false; // the public app is https: no game there
+  if (location.hostname.endsWith('github.io')) return false; // the public app: no game there
   try {
-    const res = await fetch('api/state', { signal: AbortSignal.timeout(2000) });
+    let res = await fetch('api/state', { signal: AbortSignal.timeout(5000) });
+    for (let ask = 'This game has a password:'; res.status === 401; ask = 'Wrong password. Try again:') {
+      const key = prompt(ask);
+      if (!key) return false;
+      res = await fetch(`api/state?key=${encodeURIComponent(key)}`); // the server remembers it in a cookie
+    }
     if (!res.ok) return false;
     session.on = true;
     session.player = read(PLAYER_KEY, '');
@@ -84,10 +89,17 @@ export async function connect(prepare, onChange) {
   } catch { return false; }
   const es = new EventSource('api/events');
   let first = true; // the first message repeats what we just fetched: nothing to announce
-  es.onmessage = (e) => {
-    const { changed, fresh } = take(JSON.parse(e.data), prepare);
+  const update = (state) => {
+    const { changed, fresh } = take(state, prepare);
     if (changed) onChange(first ? [] : fresh);
     first = false;
   };
+  es.onmessage = (e) => update(JSON.parse(e.data));
+  // A public quick tunnel holds the live stream back: if it says nothing, ask every few seconds instead.
+  setTimeout(() => {
+    if (!first) return;
+    es.close();
+    setInterval(() => fetch('api/state').then((res) => res.ok && res.json()).then((s) => s && update(s)).catch(() => {}), 2000);
+  }, 5000);
   return true;
 }

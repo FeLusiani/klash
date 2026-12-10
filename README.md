@@ -26,6 +26,17 @@ It prints an address. Players open it in a browser, or tap **Join game** in the 
 
 On arrival each player gives a name and picks who they play: characters from their app, or ones already in the game. The game master can send characters to the bench with `gm.py unseat` (`bench.json`, kept across games) and bring them back with `gm.py seat`; players can also pick their own from the bench. The game master changes sheets from the terminal with `gm.py` (`python3 gm.py --help`).
 
+Add `--password WORD` to ask players for a password: the printed links carry it, and anyone opening the bare address is asked once.
+
+## Play together over the internet
+
+```sh
+brew install cloudflared   # once
+python3 server.py --public
+```
+
+It also prints a public `https://…trycloudflare.com` link, new every time, that works from anywhere. A public game always has a password (a random one unless you give `--password`); the printed links carry it, so share the whole link. Over this link, changes reach the phones within a couple of seconds rather than at once.
+
 ## Deploy
 
 Every push to `main` publishes the repository to the `gh-pages` branch (see `.github/workflows/deploy.yml`).
