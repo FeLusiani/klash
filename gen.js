@@ -139,7 +139,7 @@ function describeSkills(s) {
   return out;
 }
 
-const gambit = (t) => ({ slashing: 'Impair', piercing: 'Pin', bludgeoning: 'Stun' }[t]);
+const gambit = (t) => ({ slashing: 'Impair', piercing: 'Pierce', bludgeoning: 'Stun' }[t]);
 
 // Suggested starting gear, as typed items: weapons and armor matching the skills, spell objects, then basics.
 function suggestGear(s, armor) {

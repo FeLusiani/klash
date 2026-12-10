@@ -9,7 +9,7 @@ import { session, connect, put, bench, seat, mine, setPlayer, setHome, postRoll,
 crypto.randomUUID ??= () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
   (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16));
 
-const VERSION = 'v32';
+const VERSION = 'v33';
 const KEY = 'klash.characters';
 const THEME_KEY = 'klash.theme';
 const ADDR_KEY = 'klash.address';
@@ -79,7 +79,7 @@ function migrate(pc) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
-const woundLimit = (pc) => 4 + pc.abilities.STR;
+const woundLimit = (pc) => 3 + pc.abilities.STR;
 const NAME_POOL = [...NAMES.male, ...NAMES.female];
 const pickName = () => NAME_POOL[Math.floor(Math.random() * NAME_POOL.length)];
 const stepper = (act, val, extra = '') =>
@@ -306,9 +306,7 @@ function damageRoll(pc, it) {
   const sides = Number(die.split('d')[1]);
   const r = d(sides);
   const notes = [];
-  if (r >= 8) notes.push('8+: a strong gambit (automatic, or a bigger effect) instead of damage.');
-  else if (r >= 4) notes.push('4+: you may give up this damage for a gambit.');
-  notes.push('Evade or Push can use a die of any value. In a clash, only the higher die deals damage, and the loser gets no gambit.');
+  notes.push('In a clash, the higher side deals the difference.');
   return { type: 'damage', title: `${describe(it, pc).title} · damage`, total: r, ...terms(sides, [r]), note: notes.join(' ') };
 }
 
