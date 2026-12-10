@@ -2,7 +2,7 @@
 import { SKILLS, SPELLS } from './rules.js';
 
 export const DTYPES = ['slashing', 'piercing', 'bludgeoning'];
-const GAMBIT = { slashing: 'Impair', piercing: 'Pin', bludgeoning: 'Stun' };
+const GAMBIT = { slashing: 'Impair', piercing: 'Pierce', bludgeoning: 'Stun' };
 const WEAPON = {
   fast: { slashing: 'Dagger', piercing: 'Stiletto', bludgeoning: 'Staff' },
   slow: { slashing: 'Axe', piercing: 'Spear', bludgeoning: 'Mace' },
