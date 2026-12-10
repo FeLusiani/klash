@@ -22,7 +22,7 @@ On a computer on the same Wi-Fi as the players:
 python3 server.py
 ```
 
-It prints an address. Players open it in a browser, or tap **Join game** in the installed app to bring their characters along. Everyone sees and changes the same party, and each other's rolls; **Save to my app** carries a player's characters back home. The party is kept in `session.json` (`--new` starts an empty one).
+It prints an address. Players open it in a browser, or tap **Join game** in the installed app to bring their characters along. Everyone sees and changes the same party, and each other's rolls; **Save to my app** carries a player's characters back home. The party is kept in `session.json`, or the file given with `--session` (`--new` starts an empty one).
 
 On arrival each player gives a name and picks who they play: characters from their app, or ones already in the game. The game master can send characters to the bench with `gm.py unseat` (`bench.json`, kept across games) and bring them back with `gm.py seat`; players can also pick their own from the bench. The game master changes sheets from the terminal with `gm.py` (`python3 gm.py --help`).
 

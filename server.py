@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Host a KLASH game on the home network: serves the app and keeps the shared party.
 
-    python3 server.py [--port 8000] [--new] [--password WORD] [--public]
+    python3 server.py [--port 8000] [--session FILE] [--new] [--password WORD] [--public]
 
 Players open the printed address (or "Join game" in the installed app). The party lives in
-session.json; --new starts from an empty one. The game master can send characters to the
+session.json (or the --session file); --new starts from an empty one. The game master can send characters to the
 bench (bench.json, kept across games) with gm.py; players can bring their own back.
 
 --public opens the game to the internet through a Cloudflare quick tunnel (needs cloudflared)
@@ -219,9 +219,10 @@ def tunnel(port):
 
 
 def main():
-    global password
+    global password, STORE
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--port', type=int, default=8000)
+    ap.add_argument('--session', type=Path, help='keep the party in this file instead of session.json')
     ap.add_argument('--new', action='store_true', help='start from an empty party')
     ap.add_argument('--password', default='', help='players must give it to join (links carry it)')
     ap.add_argument('--public', action='store_true', help='open the game to the internet (cloudflared)')
@@ -233,6 +234,8 @@ def main():
         KEY_FILE.write_text(password)
     else:
         KEY_FILE.unlink(missing_ok=True)
+    if args.session:
+        STORE = args.session.resolve()
     if STORE.exists() and not args.new:
         state.update(json.loads(STORE.read_text()))
     if BENCH.exists():
