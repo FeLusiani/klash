@@ -15,6 +15,7 @@
     gm.py rolls                         the table feed
 
 <pc> is the start of a name, any case. The game is at $KLASH_URL (default http://localhost:8000).
+A game with a password: gm.py reads it from the .password file server.py leaves, or $KLASH_KEY.
 The bench outlives the game: characters there can be seated again in any later game.
 """
 import json
@@ -27,6 +28,8 @@ import urllib.request
 import uuid
 
 URL = os.environ.get('KLASH_URL', 'http://localhost:8000').rstrip('/')
+KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.password')
+KEY = os.environ.get('KLASH_KEY') or (open(KEY_FILE).read().strip() if os.path.exists(KEY_FILE) else '')
 SECTIONS = {'hands': 2, 'quick': 2, 'pack': 6}  # as in items.js
 WEAPON_SLOTS = {'fast': 1, 'slow': 2, 'bow': 2, 'thrown': 1}
 ARMOR_SLOTS = {'light': 1, 'medium': 2, 'heavy': 3}
@@ -35,7 +38,7 @@ ARMOR_SLOTS = {'light': 1, 'medium': 2, 'heavy': 3}
 def call(method, path, body=None):
     req = urllib.request.Request(f'{URL}/api/{path}', method=method,
                                  data=None if body is None else json.dumps(body).encode(),
-                                 headers={'Content-Type': 'application/json'})
+                                 headers={'Content-Type': 'application/json', 'X-Klash-Key': KEY})
     try:
         with urllib.request.urlopen(req, timeout=5) as res:
             return json.load(res)
